@@ -2,7 +2,7 @@ import sys, os
 if sys.stdout is None: sys.stdout = open(os.devnull, "w")     # exe без консоли: print() не должен падать
 if sys.stderr is None: sys.stderr = open(os.devnull, "w")
 
-VERSION = "7.1.1"                      # ← именно эту строку читает самообновление; при выпуске правь её и тег релиза (v7.0.0)
+VERSION = "7.2.0"                      # ← именно эту строку читает самообновление; при выпуске правь её и тег релиза (v7.0.0)
 REPO = "fundreamer365/Nova"
 
 from difflib import SequenceMatcher
@@ -119,6 +119,7 @@ AI_PROVIDERS = {
                       "https://aistudio.google.com/apikey"),
     "OpenRouter": ("https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free",
                    "https://openrouter.ai/keys"),
+    "Ollama (на этом компьютере)": ("http://localhost:11434/v1/chat/completions", "qwen2.5:3b", "https://ollama.com/download"),
     "Pollinations": ("https://gen.pollinations.ai/v1/chat/completions", "openai", "https://enter.pollinations.ai"),
 }
 DETAILS_RE = re.compile(r"\n\s*-{3,}")
@@ -432,6 +433,12 @@ def log_err(where, ex):
     """Пишет ошибку в ~/.nova/nova.log, чтобы можно было понять, что пошло не так."""
     try:
         HOME.mkdir(parents=True, exist_ok=True)
+        lf = HOME / "nova.log"
+        try:
+            if lf.exists() and lf.stat().st_size > 1_000_000:      # лог разросся: оставляем последние 200 КБ
+                data = lf.read_bytes()[-200_000:]
+                lf.write_bytes(data[data.find(b"\n") + 1:])
+        except Exception: pass
         with open(HOME / "nova.log", "a", encoding="utf-8") as f:
             import traceback
             tb = "".join(traceback.format_tb(ex.__traceback__))[-700:] if getattr(ex, "__traceback__", None) else ""
@@ -453,6 +460,8 @@ def ai_error_text(ex):
     if code == 429: return "ИИ сейчас перегружен или лимит исчерпан. Попробуй через минуту."
     if code: return f"Сервис ИИ ответил ошибкой {code}. Подробности записаны в файл nova.log в папке .nova."
     if isinstance(ex, requests.exceptions.Timeout): return "ИИ слишком долго отвечает. Попробуй ещё раз."
+    if isinstance(ex, requests.exceptions.ConnectionError):
+        return "Не получилось подключиться к ИИ. Если выбран Ollama, она должна быть запущена, а модель скачана (кнопка в настройках). Иначе проверь интернет."
     return "Не смогла связаться с ИИ. Проверь интернет. Подробности записаны в файл nova.log. Команды вроде диагностики и запуска программ работают и без него."
 
 
@@ -592,6 +601,8 @@ EN_EXACT = {
     "Не вижу, что сейчас играет: нужен открытый Spotify или вкладка YouTube.": "I can't tell what's playing: I need Spotify open or a YouTube tab.",
     "Мелкие улучшения и исправления": "Minor improvements and fixes",
     "Проверяю ИИ…": "Testing the AI…",
+    "Скачать модель для Ollama (на этом компьютере)": "Download the model for Ollama (on this computer)",
+    "Я ещё занята ответом — повтори через секунду": "I'm still answering — try again in a second",
 }
 _EN_SUB_SRC = [
     (r"^Привет((?:, .+?)?)! Спроси что угодно или скажи «что ты умеешь»\.", r"Hi\1! Ask me anything or say “what can you do”."),
@@ -898,6 +909,91 @@ def recognize_pcm(audio, lang):
     raise sr.UnknownValueError()
 
 
+class _KBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", ctypes.c_ushort), ("wScan", ctypes.c_ushort), ("dwFlags", ctypes.c_ulong),
+                ("time", ctypes.c_ulong), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", ctypes.c_long), ("dy", ctypes.c_long), ("mouseData", ctypes.c_ulong), ("dwFlags", ctypes.c_ulong),
+                ("time", ctypes.c_ulong), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _INPUT_U(ctypes.Union):
+    _fields_ = [("ki", _KBDINPUT), ("mi", _MOUSEINPUT)]
+
+
+class _INPUT(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_ulong), ("u", _INPUT_U)]
+
+
+def send_text(s):
+    """Печатает текст «как с клавиатуры» (Unicode), не трогая буфер обмена."""
+    u = ctypes.windll.user32
+    u.SendInput.argtypes = [ctypes.c_uint, ctypes.POINTER(_INPUT), ctypes.c_int]
+    u.SendInput.restype = ctypes.c_uint
+    events = []
+
+    def key(vk=0, scan=0, flags=0):
+        i = _INPUT(); i.type = 1; i.u.ki = _KBDINPUT(vk, scan, flags, 0, 0); events.append(i)
+    for ch in s.replace("\r\n", "\n").replace("\r", "\n"):
+        if ch == "\n":
+            key(vk=0x0D); key(vk=0x0D, flags=0x2)
+            continue
+        data = ch.encode("utf-16-le")
+        for k in range(0, len(data), 2):
+            unit = data[k] | (data[k + 1] << 8)
+            key(scan=unit, flags=0x4); key(scan=unit, flags=0x4 | 0x2)
+    for a in range(0, len(events), 100):
+        chunk = events[a:a + 100]
+        u.SendInput(len(chunk), (_INPUT * len(chunk))(*chunk), ctypes.sizeof(_INPUT))
+        time.sleep(0.01)
+
+
+class _BLOB(ctypes.Structure):
+    _fields_ = [("cbData", ctypes.c_ulong), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+
+def _mk_blob(data):
+    buf = ctypes.create_string_buffer(data, len(data))
+    return _BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), buf
+
+
+def _dpapi(data, protect):
+    c32, k32 = ctypes.windll.crypt32, ctypes.windll.kernel32
+    k32.LocalFree.argtypes = [ctypes.c_void_p]; k32.LocalFree.restype = ctypes.c_void_p
+    fn = c32.CryptProtectData if protect else c32.CryptUnprotectData
+    fn.argtypes = [ctypes.POINTER(_BLOB), ctypes.c_wchar_p if protect else ctypes.c_void_p, ctypes.POINTER(_BLOB),
+                   ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(_BLOB)]
+    fn.restype = ctypes.c_int
+    blob_in, keep = _mk_blob(data); blob_out = _BLOB()
+    ok = fn(ctypes.byref(blob_in), "Nova" if protect else None, None, None, None, 0, ctypes.byref(blob_out))
+    if not ok: return None
+    res = ctypes.string_at(blob_out.pbData, blob_out.cbData)
+    k32.LocalFree(ctypes.cast(blob_out.pbData, ctypes.c_void_p))
+    return res
+
+
+def dpapi_protect(text):
+    """Шифрует строку средствами Windows (привязано к твоей учётной записи). Если не вышло, вернёт строку как есть."""
+    if os.name != "nt" or not text or text.startswith("dpapi:"): return text
+    try:
+        res = _dpapi(text.encode("utf-8"), True)
+        return "dpapi:" + base64.b64encode(res).decode("ascii") if res else text
+    except Exception as ex:
+        log_err("dpapi-protect", ex); return text
+
+
+def dpapi_unprotect(text):
+    """Расшифровывает строку с префиксом dpapi:. Обычный (старый) ключ возвращается как есть."""
+    if not text or not text.startswith("dpapi:"): return text
+    try:
+        res = _dpapi(base64.b64decode(text[6:]), False)
+        return res.decode("utf-8") if res else ""
+    except Exception as ex:
+        log_err("dpapi-unprotect", ex); return ""
+
+
 # ---------- память и настройки ----------
 class Memory:
     FILE = HOME / "memory.json"
@@ -916,14 +1012,23 @@ class Memory:
         if "ui_lang" not in self.cfg:        # язык интерфейса: на свежей установке по языку Windows, у старых пользователей остаётся русский
             self.cfg["ui_lang"] = "en" if (fresh and sys_lang() != "ru") else "ru"
             if self.cfg["ui_lang"] == "en": self.cfg.update(voice="Ava · multilingual", lang="en-US", name="Nova")
+        _k = str(self.cfg.get("ai_key", "")); self.cfg["ai_key"] = dpapi_unprotect(_k)
         self.d["cfg"] = self.cfg
+        if _k and not _k.startswith("dpapi:"): self.save()      # старый ключ в открытом виде: сразу шифруем
+
+    def _for_disk(self):
+        """Копия данных для записи на диск: ключ ИИ шифруется средствами Windows."""
+        data = dict(self.d); cfg = dict(self.cfg)
+        if cfg.get("ai_key"): cfg["ai_key"] = dpapi_protect(str(cfg["ai_key"]))
+        data["cfg"] = cfg
+        return data
 
     def save(self):
         with self.lock:
             try:
                 self.FILE.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.FILE.with_suffix(".tmp")
-                tmp.write_text(json.dumps(self.d, ensure_ascii=False, indent=1), "utf-8"); os.replace(tmp, self.FILE)
+                tmp.write_text(json.dumps(self._for_disk(), ensure_ascii=False, indent=1), "utf-8"); os.replace(tmp, self.FILE)
             except Exception: pass
 
     def fact(self, f):
@@ -1054,13 +1159,20 @@ class Speaker:
         sync = bool(c["sync_text"] and words)
         if not sync: app.ui(app.put, " ".join(tokens) + " ", "ai")
         times = [words[min(len(words) - 1, int(i * len(words) / n))][0] for i in range(n)] if sync else []
-        try:
-            pygame.mixer.music.set_volume(max(0, min(1, c["volume"] / 100)))
-            pygame.mixer.music.load(io.BytesIO(audio), "mp3"); pygame.mixer.music.play()
-        except Exception as ex:
-            self.err = True; log_err("play", ex)
-            if sync: app.ui(app.put, " ".join(tokens) + " ", "ai")
-            return
+        for attempt in range(2):
+            try:
+                pygame.mixer.music.set_volume(max(0, min(1, c["volume"] / 100)))
+                pygame.mixer.music.load(io.BytesIO(audio), "mp3"); pygame.mixer.music.play()
+                break
+            except Exception as ex:
+                log_err("play-retry" if attempt == 0 else "play", ex)
+                if attempt == 0:
+                    try: pygame.mixer.quit(); pygame.mixer.init()      # устройство вывода сменилось (наушники): открываем заново
+                    except Exception: pass
+                    continue
+                self.err = True
+                if sync: app.ui(app.put, " ".join(tokens) + " ", "ai")
+                return
         t0, i = time.time(), 0
         while not self.skip.is_set():
             if sync:
@@ -1292,12 +1404,16 @@ class App(QMainWindow):
         if not key or not (mods & 0xF): return
         try:
             u = ctypes.windll.user32
+            self._hk_tid = ctypes.windll.kernel32.GetCurrentThreadId()
             if not u.RegisterHotKey(None, 0x4E56, mods, key):
                 self.ui(self.put, f"Горячая клавиша {spec} занята другой программой. Выбери другую в настройках.\n\n", "time"); return
-            from ctypes import wintypes
-            msg = wintypes.MSG()
-            while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                if msg.message == 0x0312 and msg.wParam == 0x4E56: self.ui(self.hotkey_pressed)
+            try:
+                from ctypes import wintypes
+                msg = wintypes.MSG()
+                while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                    if msg.message == 0x0312 and msg.wParam == 0x4E56: self.ui(self.hotkey_pressed)
+            finally:
+                u.UnregisterHotKey(None, 0x4E56)
         except Exception as ex:
             log_err("hotkey", ex)
 
@@ -1368,7 +1484,10 @@ class App(QMainWindow):
             raise
         except Exception as ex:
             log_err("recognize-pcm", ex)
-            return self.rec.recognize_google(audio, language=lang)      # старый способ (через flac) как запасной
+            try: return self.rec.recognize_google(audio, language=lang)      # старый способ (через flac) как запасной
+            except (sr.UnknownValueError, sr.RequestError): raise
+            except Exception as ex2:
+                log_err("recognize-flac", ex2); raise sr.RequestError(str(ex2))
 
     # ---------- потокобезопасный UI ----------
     def ui(self, fn, *a): self.bridge.call.emit(lambda: fn(*a))
@@ -1393,6 +1512,12 @@ class App(QMainWindow):
         with self._bl:
             if self.busy: return False
             self.busy = True; return True
+
+    def is_busy(self):
+        with self._bl: return self.busy
+
+    def release(self):
+        with self._bl: self.busy = False
 
     def toggle_row(self, text, color, checked, slot):
         t = Toggle(color); t.setChecked(bool(checked)); t.toggled.connect(slot)
@@ -1422,6 +1547,13 @@ class App(QMainWindow):
 
     def quit_app(self):
         self.really_quit = True; self.autosave()
+        for x in list(self.timers):
+            try: x["tm"].cancel()
+            except Exception: pass
+        tid = getattr(self, "_hk_tid", None)
+        if tid and os.name == "nt":
+            try: ctypes.windll.user32.PostThreadMessageW(tid, 0x0012, 0, 0)      # WM_QUIT: цикл горячей клавиши завершится и снимет её
+            except Exception: pass
         try: pygame.mixer.quit()
         except Exception: pass
         threading.Timer(2.0, lambda: os._exit(0)).start(); QApplication.quit()
@@ -1579,12 +1711,12 @@ class App(QMainWindow):
         m.exec(self.tx.mapToGlobal(pos))
 
     def speak_async(self, text):
-        if text.strip() and not self.busy: threading.Thread(target=self._speak_bg, args=(text.strip()[:1500],), daemon=True).start()
+        if text.strip() and not self.is_busy(): threading.Thread(target=self._speak_bg, args=(text.strip()[:1500],), daemon=True).start()
 
     def _speak_bg(self, text):
         if not self.take(): return
         try: self.say(text)
-        finally: self.busy = False; self.set_state("idle")
+        finally: self.release(); self.set_state("idle")
 
     def open_find(self):
         self.fbar.show(); s = self.sel_text().strip()
@@ -1639,7 +1771,7 @@ class App(QMainWindow):
             time.sleep(0.2)
         else: return
         try: self.say(text)
-        finally: self.busy = False; self.set_state("idle")
+        finally: self.release(); self.set_state("idle")
 
     def fire(self, end):
         item = next((x for x in self.timers if x["end"] == end), None)
@@ -1697,6 +1829,7 @@ class App(QMainWindow):
     def look(self, question=""):
         """Зрение: снимаем экран и отдаём картинку ИИ."""
         if not self.mem.cfg["vision"]: return "Зрение выключено в настройках."
+        if not self.mem.cfg["ai"]: return "ИИ отключён в настройках."
         p, err = self.capture()
         if err: return err
         q = question.strip() or "Опиши, что сейчас на экране и чем я занят. Коротко и по делу."
@@ -1709,8 +1842,8 @@ class App(QMainWindow):
             except Exception: pass
         res = self.ask_ai(q + "\n\n(К сообщению приложен реальный снимок моего экрана — смотри на него и отвечай по нему. "
                           "Не говори, что не можешь видеть экран.)" + titles, learn=False, att={"img": [str(p)], "file": []})
-        if res and titles:       # ИИ не принял картинку — хотя бы отвечаем по списку окон
-            return ("Картинку ИИ принять не смог, но вот что у тебя открыто.", titles.strip().replace("; ", "\n- ").replace("Открытые окна на этом рабочем столе: ", "**На этом столе:**\n- "))
+        if res and titles and not getattr(self, "ai_ok", True):       # ИИ не ответил: хотя бы покажем список окон
+            return (res, titles.strip().replace("; ", "\n- ").replace("Открытые окна на этом рабочем столе: ", "**На этом столе:**\n- "))
         return res
 
     # ---------- ссылки на файлы ----------
@@ -2182,8 +2315,13 @@ class App(QMainWindow):
 
         def ask():
             self.show_front()
-            return QMessageBox.question(self, tr("Подтверждение"), tr(msg)) == QMessageBox.StandardButton.Yes
-        return bool(self.on_main(ask, timeout=90))
+            box = QMessageBox(self); box.setIcon(QMessageBox.Icon.Question); box.setWindowTitle(tr("Подтверждение")); box.setText(tr(msg))
+            box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            tm = QTimer(box); tm.setSingleShot(True); tm.timeout.connect(box.reject); tm.start(85000)      # не ответили: окно закроется само
+            res = box.exec(); box.deleteLater()
+            yes = QMessageBox.StandardButton.Yes
+            return int(res) == int(getattr(yes, "value", yes))
+        return bool(self.on_main(ask, timeout=100))
 
     def extra2(self, t, raw):
         """Файлы, папки, поиск, сценарии, зрение, список окон. None — не мои."""
@@ -2302,10 +2440,7 @@ class App(QMainWindow):
         fn(); return msg
 
     def type_text(self, s):
-        old = self.on_main(self.clip) or ""
-        self.on_main(lambda: self.copy_text(s)); time.sleep(0.15)
-        key_combo(0x11, 0x56); time.sleep(0.3)
-        if old: self.on_main(lambda: self.copy_text(old))
+        send_text(s)
 
     def desk(self, step): key_combo(0x5B, 0x11, 0x27 if step > 0 else 0x25); time.sleep(0.3)
 
@@ -2456,16 +2591,18 @@ class App(QMainWindow):
         """Текст из строки ввода: прерывает прослушивание, чтобы напечатанное не потерялось."""
         self.hold = True
         try:
-            if self.busy and self.state_ in ("waiting", "listening"):
+            if self.is_busy() and self.state_ in ("waiting", "listening"):
                 self.stop_rec.set()
                 for _ in range(40):
-                    if not self.busy: break
+                    if not self.is_busy(): break
                     time.sleep(0.1)
+            if self.is_busy():
+                self.flash("Я ещё занята ответом — повтори через секунду", 3000); return
             self.pipeline(text, att)
         finally: self.hold = False
 
     def start_voice(self):
-        if self.mem.cfg["wake"] and not self.busy and self.state_ == "waiting":      # клик по шару = «говори сейчас, имя не нужно»
+        if self.mem.cfg["wake"] and not self.is_busy() and self.state_ == "waiting":      # клик по шару = «говори сейчас, имя не нужно»
             self.conv_until = time.time() + 15; self.flash("Слушаю — имя говорить не нужно", 4000); return
         threading.Thread(target=self.pipeline, daemon=True).start()
 
@@ -2506,11 +2643,13 @@ class App(QMainWindow):
         pre, frames, floor = deque(maxlen=8), [], deque(maxlen=80)
         started, silent, voiced = False, 0, 0
         if self.state_ == "idle": self.set_state("waiting")
+        cur_mic = self.mem.cfg.get("mic")
         with sd.InputStream(samplerate=rate, channels=1, dtype="int16", blocksize=block, device=self.mic_index()) as st:
             while self.mem.cfg["wake"]:
+                if self.mem.cfg.get("mic") != cur_mic: break          # микрофон сменили в настройках: поток откроется заново
                 data, _ = st.read(block); x = data[:, 0].copy(); c = self.mem.cfg
                 rms = float(np.sqrt(np.mean(x.astype(np.float32) ** 2)))
-                if self.busy or self.hold or self.state_ == "speaking" or time.time() - self.last_end < 0.8:
+                if self.is_busy() or self.hold or self.state_ == "speaking" or time.time() - self.last_end < 0.8:
                     pre.clear(); frames, started, silent, voiced = [], False, 0, 0; continue       # пока Нова говорит или думает — не слушаем
                 self.level = min(rms / 3000, 1)
                 if not started: floor.append(rms)
@@ -2596,7 +2735,7 @@ class App(QMainWindow):
                 self._werr = time.time(); self.ui(self.put, f"Ошибка: {e}\n\n", "time")
             if wake: time.sleep(3)
         finally:
-            self.busy = False; self.silent = False
+            self.release(); self.silent = False
             self.set_state("waiting" if c["wake"] else "idle")
             if voice and not failed and (wake or c["auto"]) and c["conv_window"] > 0 and self.last_end >= time.time() - 5:
                 self.conv_until = time.time() + c["conv_window"]       # после ответа можно продолжать без имени
@@ -2720,7 +2859,8 @@ class App(QMainWindow):
 
     def ask_ai(self, text, learn=True, att=None):
         d, c = self.mem.d, self.mem.cfg
-        if not c["ai"]: return "ИИ отключён в настройках."
+        self.ai_ok = True
+        if not c["ai"]: self.ai_ok = False; return "ИИ отключён в настройках."
         hist, content, n_img = self.user_content(text, att)
         h = d["history"]; h.append({"role": "user", "content": hist})
         sysm = (f"Ты {c['name']}. {PERSONAS.get(c['persona'], PERSONAS['Дружелюбная'])} {'Answer in English.' if UI_LANG == 'en' else 'Говоришь по-русски.'} Сначала дай устный ответ "
@@ -2753,7 +2893,7 @@ class App(QMainWindow):
             m = DETAILS_RE.search(full)
             card = full[m.end():].strip(" -\n") if m else None
         except Exception as ex:
-            h.pop(); sp.end(); log_err("ai", ex)
+            self.ai_ok = False; h.pop(); sp.end(); log_err("ai", ex)
             if n_img: return "Не получилось отправить фото ИИ — возможно, выбранная модель не умеет смотреть картинки или нет связи."
             return ai_error_text(ex)
         h.append({"role": "assistant", "content": full}); d["history"] = h[-30:]; self.mem.save()
@@ -2807,6 +2947,8 @@ class App(QMainWindow):
         if self.win is not None and self.win.isVisible(): self.win.raise_(); self.win.activateWindow(); return
         c = self.mem.cfg
         w = self.win = QDialog(self); w.setWindowTitle("Настройки"); w.resize(540, 800)
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        w.destroyed.connect(lambda *_, w=w: setattr(self, "win", None) if self.win is w else None)
         outer = QVBoxLayout(w); outer.setContentsMargins(0, 0, 0, 0)
         sa = QScrollArea(); sa.setWidgetResizable(True); sa.setFrameShape(QFrame.Shape.NoFrame); outer.addWidget(sa)
         body = QWidget(); body.setObjectName("body"); sa.setWidget(body)
@@ -2887,6 +3029,7 @@ class App(QMainWindow):
         e_url = entry("Адрес ИИ (пусто = по умолчанию)", "ai_url")
         btn("Получить бесплатный ключ для этого сервиса", lambda: webbrowser.open(AI_PROVIDERS[menu_w.currentText()][2]))
         btn("Проверить ИИ", lambda: threading.Thread(target=self.test_ai, daemon=True).start())
+        btn("Скачать модель для Ollama (на этом компьютере)", lambda: threading.Thread(target=self.pull_model, daemon=True).start())
         slider("Сообщений в контексте", "history_len", 2, 30)
         slider("Таймаут ответа, с", "ai_timeout", 10, 120)
 
@@ -2967,6 +3110,41 @@ class App(QMainWindow):
         retranslate(w)
         w.show()
 
+    def ollama_path(self):
+        p = shutil.which("ollama")
+        if p: return p
+        for q in (Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
+                  Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Ollama" / "ollama.exe"):
+            if q.exists(): return str(q)
+        return None
+
+    def pull_model(self):
+        """Скачивает выбранную модель в Ollama (один раз). Если Ollama не стоит, открывает страницу загрузки."""
+        model = str(self.mem.cfg.get("ai_model", "")).strip() or "qwen2.5:3b"
+        exe = self.ollama_path()
+        if not exe:
+            self.ui(self.put, "Ollama не установлена. Открываю страницу загрузки: поставь её и нажми эту кнопку ещё раз.\n\n", "time")
+            webbrowser.open("https://ollama.com/download"); return
+        flags = 0x08000000 if os.name == "nt" else 0
+        try:
+            requests.get("http://localhost:11434", timeout=2)
+        except Exception:
+            try: subprocess.Popen([exe, "serve"], creationflags=flags | 0x00000008, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception as ex: log_err("ollama-serve", ex)
+            time.sleep(4)
+        self.ui(self.put, f"Скачиваю модель {model} через Ollama. Это один раз: несколько минут и 1–2 ГБ. Окно не закрывай…\n\n", "time")
+        try:
+            r = subprocess.run([exe, "pull", model], capture_output=True, text=True, errors="ignore", timeout=3600,
+                               creationflags=flags, stdin=subprocess.DEVNULL)
+            if r.returncode == 0:
+                self.ui(self.put, f"Модель {model} скачана. Выбери сервис «Ollama» и нажми «Проверить ИИ».\n\n", "time")
+            else:
+                log_err("ollama-pull", RuntimeError(((r.stderr or "") + (r.stdout or ""))[-300:]))
+                self.ui(self.put, "Не получилось скачать модель. Подробности записаны в nova.log.\n\n", "time")
+        except Exception as ex:
+            log_err("ollama-pull", ex)
+            self.ui(self.put, "Не получилось скачать модель. Подробности записаны в nova.log.\n\n", "time")
+
     def test_ai(self):
         if not self.take(): return
         try:
@@ -2979,7 +3157,7 @@ class App(QMainWindow):
                 log_err("test-ai", ex)
                 self.ui(self.put, ai_error_text(ex) + "\n\n", "time")
         finally:
-            self.busy = False; self.set_state("waiting" if self.mem.cfg["wake"] else "idle")
+            self.release(); self.set_state("waiting" if self.mem.cfg["wake"] else "idle")
 
     def reset_cfg(self):
         self.mem.cfg.update(DEFAULT_CFG); self.mem.save(); self.apply_ui(); self.vmenu.setCurrentText(DEFAULT_CFG["voice"])
@@ -2992,7 +3170,7 @@ class App(QMainWindow):
     def test_voice(self):
         if not self.take(): return
         try: self.say("Привет! Так я звучу с текущими настройками.")
-        finally: self.busy = False; self.set_state("idle")
+        finally: self.release(); self.set_state("idle")
 
 
 def main():
