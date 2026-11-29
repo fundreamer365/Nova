@@ -28,7 +28,7 @@ jobs:
 
       - name: Сборка exe
         shell: pwsh
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name Nova --icon icon.png --add-data "icon.png;." --collect-all speech_recognition --collect-all edge_tts --collect-all sounddevice --hidden-import pypdf --hidden-import PIL.ImageGrab nova.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name Nova --icon icon.png --add-data "icon.png;." --collect-all speech_recognition --collect-all edge_tts --collect-all sounddevice --collect-all qrcode --hidden-import pypdf --hidden-import PIL.ImageGrab nova.py
 
       - name: Контрольная сумма
         shell: pwsh

@@ -2,7 +2,7 @@ import sys, os
 if sys.stdout is None: sys.stdout = open(os.devnull, "w")     # exe без консоли: print() не должен падать
 if sys.stderr is None: sys.stderr = open(os.devnull, "w")
 
-VERSION = "7.2.0"                      # ← именно эту строку читает самообновление; при выпуске правь её и тег релиза (v7.0.0)
+VERSION = "7.3.0"                      # ← именно эту строку читает самообновление; при выпуске правь её и тег релиза (v7.0.0)
 REPO = "fundreamer365/Nova"
 
 from difflib import SequenceMatcher
@@ -68,7 +68,8 @@ DEFAULT_CFG = dict(
     work_dir=str(known_dir("Desktop") / "Nova"), allow_control=True, allow_power=True, allow_shell=False, confirm_actions=True,
     vision=True, img_side=1280,
     auto_update=True, update_hours=6, auto_install=False, autostart=False, tray_close=False,
-    hotkey="ctrl+alt+space", hotkey_on=True, skin="Волны", ui_theme="Ночь")
+    hotkey="ctrl+alt+space", hotkey_on=True, skin="Волны", ui_theme="Ночь",
+    remote_on=False, remote_port=8765)
 UI_KEYS = {"font_size", "topmost", "opacity", "theme"}
 
 BG, PANEL, CARD, TEXT, MUTE = "#0b0d1a", "#151932", "#1f2547", "#eceeff", "#7f86b8"
@@ -601,6 +602,12 @@ EN_EXACT = {
     "Не вижу, что сейчас играет: нужен открытый Spotify или вкладка YouTube.": "I can't tell what's playing: I need Spotify open or a YouTube tab.",
     "Мелкие улучшения и исправления": "Minor improvements and fixes",
     "Проверяю ИИ…": "Testing the AI…",
+    "Пульт на телефоне": "Phone remote", "Включить пульт (только в домашней сети Wi-Fi)": "Turn on the remote (home Wi-Fi only)",
+    "Порт пульта (после перезапуска)": "Remote port (after restart)", "Показать код подключения": "Show the pairing code",
+    "Подключение телефона": "Connect a phone", "Отозвать": "Revoke",
+    "Подключённых телефонов пока нет.": "No phones connected yet.", "Подключённые телефоны:": "Connected phones:",
+    "Сначала включи пульт переключателем выше": "Turn the remote on with the switch above first",
+    "Устройство отключено": "Device disconnected",
     "Скачать модель для Ollama (на этом компьютере)": "Download the model for Ollama (on this computer)",
     "Я ещё занята ответом — повтори через секунду": "I'm still answering — try again in a second",
 }
@@ -992,6 +999,309 @@ def dpapi_unprotect(text):
         return res.decode("utf-8") if res else ""
     except Exception as ex:
         log_err("dpapi-unprotect", ex); return ""
+
+
+import hmac, secrets, socket, ipaddress
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+_TL = threading.local()       # метка «команда пришла с пульта»: для неё подтверждения нельзя отключить
+REMOTE_DENY = re.compile(r"выполни\s+команду|запусти\s+команду|выключи\s+(?:компьютер|пк)|перезагрузи|очисти\s+корзину|"
+                         r"выйди\s+из\s+(?:системы|учётки|учетки)|спящий\s+режим|усыпи|режим\s+сна|shut\s?down|"
+                         r"restart\s+(?:the\s+|my\s+)?(?:computer|pc)|run\s+command", re.I)
+
+
+def lan_ip():
+    """Адрес этого компьютера в домашней сети (без отправки данных в интернет)."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("10.255.255.255", 1)); ip = s.getsockname()[0]; s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
+
+REMOTE_HTML = r"""<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b0d1a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.json"><title>Нова: пульт</title>
+<style>
+:root{--bg:#0b0d1a;--panel:#151932;--card:#1f2547;--text:#eceeff;--mute:#8d94c6;--pink:#ff6b8b;--vio:#7c5cff;--cyan:#38e1e6;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:16px}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:10px;padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top))}
+header b{font-size:20px;flex:1}
+#dot{width:10px;height:10px;border-radius:50%;background:var(--mute)}
+#dot.ok{background:#4ade80}
+main{padding:0 12px 96px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--panel);padding-bottom:env(safe-area-inset-bottom);border-top:1px solid var(--card)}
+nav button{flex:1;background:none;border:0;color:var(--mute);padding:12px 0 10px;font:inherit;font-size:12px}
+nav button span{display:block;font-size:20px}
+nav button.on{color:var(--cyan)}
+button,input,textarea{font:inherit;color:var(--text)}
+.btn{background:var(--card);border:0;border-radius:14px;padding:14px 8px;min-height:52px}
+.btn:active{background:var(--vio)}
+.btn.main{background:var(--cyan);color:#07202a;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+input[type=text],input[type=search],textarea{width:100%;background:var(--panel);border:1px solid var(--card);border-radius:14px;padding:12px 14px}
+textarea{min-height:80px;resize:vertical}
+h3{margin:18px 4px 8px;font-size:15px;color:var(--cyan)}
+#log{display:flex;flex-direction:column;gap:8px;padding:8px 0;min-height:50vh}
+.msg{max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
+.me{align-self:flex-end;background:var(--vio)}
+.bot{align-self:flex-start;background:var(--panel)}
+.bot small{display:block;margin-top:6px;color:var(--mute)}
+.row{display:flex;gap:8px;align-items:center}
+.row>input{flex:1}
+label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:center;margin:6px 4px}
+#pad{height:200px;background:var(--panel);border:2px dashed var(--card);border-radius:18px;display:flex;align-items:center;justify-content:center;color:var(--mute);touch-action:none;user-select:none}
+#shot{width:100%;border-radius:12px;background:var(--panel);min-height:90px;display:block}
+.stat{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat div{background:var(--panel);border-radius:14px;padding:12px}
+.stat b{display:block;font-size:22px}
+.err{color:var(--pink);min-height:1.4em}
+#pair{max-width:420px;margin:0 auto;padding:40px 20px}
+#pair h1{margin:0 0 6px}
+</style></head><body>
+<div id="pair" hidden>
+  <h1>Нова</h1><p style="color:var(--mute)">Введи код, который показывает Нова на компьютере (настройки, «Показать код подключения»).</p>
+  <input id="code" type="text" inputmode="numeric" maxlength="6" placeholder="Код из 6 цифр" autocomplete="off">
+  <p class="err" id="perr"></p>
+  <button class="btn main" id="pbtn" style="width:100%">Подключить</button>
+</div>
+<div id="app" hidden>
+  <header><b id="title">Нова</b><span id="state" style="color:var(--mute);font-size:13px"></span><i id="dot"></i></header>
+  <main>
+    <section id="t-chat">
+      <div id="log"></div>
+      <label class="chk"><input type="checkbox" id="speak"> озвучивать на компьютере</label>
+      <div class="row"><input id="msg" type="text" placeholder="Команда или вопрос" autocomplete="off"><button class="btn main" id="send">➤</button></div>
+    </section>
+    <section id="t-ctl" hidden>
+      <h3>Музыка и звук</h3>
+      <div class="grid">
+        <button class="btn" data-a="prev">⏮<br>Назад</button><button class="btn" data-a="playpause">⏯<br>Пауза</button><button class="btn" data-a="next">⏭<br>Дальше</button>
+        <button class="btn" data-a="voldown">🔉<br>Тише</button><button class="btn" data-a="mute">🔇<br>Без звука</button><button class="btn" data-a="volup">🔊<br>Громче</button>
+      </div>
+      <h3>Компьютер</h3>
+      <div class="grid">
+        <button class="btn" data-a="lock">🔒<br>Блокировка</button><button class="btn" data-a="showdesktop">🖥<br>Свернуть всё</button><button class="btn" data-a="taskview">🗂<br>Обзор</button>
+        <button class="btn" data-a="desk_prev">◀<br>Стол</button><button class="btn" data-a="sleep" data-confirm="1">💤<br>Сон</button><button class="btn" data-a="desk_next">▶<br>Стол</button>
+      </div>
+      <h3>Мои сценарии</h3>
+      <div class="grid" id="macros"><span style="color:var(--mute);grid-column:1/-1">Сценариев пока нет. Создай голосом: «создай сценарий работа: открой дискорд, открой хром».</span></div>
+    </section>
+    <section id="t-scr" hidden>
+      <div class="row" style="margin:8px 0"><button class="btn" id="shotbtn" style="flex:1">Обновить экран</button><label class="chk" style="margin:0"><input type="checkbox" id="auto"> авто</label></div>
+      <img id="shot" alt="Экран компьютера">
+      <p style="color:var(--mute);font-size:13px;margin:6px 4px">Нажми на картинку, чтобы кликнуть в этом месте.</p>
+      <h3>Тачпад</h3>
+      <div id="pad">Двигай пальцем · тап = клик · два пальца = прокрутка</div>
+      <div class="grid"><button class="btn" data-m="left">Левая</button><button class="btn" data-m="double">Двойной</button><button class="btn" data-m="right">Правая</button></div>
+      <h3>Клавиатура</h3>
+      <div class="row"><input id="kbd" type="text" placeholder="Текст для ввода на ПК" autocomplete="off"><button class="btn main" id="kbtn">Ввести</button></div>
+      <div class="grid" style="grid-template-columns:repeat(4,1fr)">
+        <button class="btn" data-k="enter">⏎</button><button class="btn" data-k="backspace">⌫</button><button class="btn" data-k="esc">Esc</button><button class="btn" data-k="tab">Tab</button>
+        <button class="btn" data-k="left">←</button><button class="btn" data-k="up">↑</button><button class="btn" data-k="down">↓</button><button class="btn" data-k="right">→</button>
+      </div>
+    </section>
+    <section id="t-pc" hidden>
+      <h3>Состояние компьютера</h3>
+      <div class="stat" id="stat"></div>
+      <h3>В буфер обмена ПК</h3>
+      <textarea id="clip" placeholder="Текст или ссылка"></textarea>
+      <button class="btn main" id="clipbtn" style="width:100%;margin-top:8px">Отправить в буфер</button>
+      <h3>Открыть на ПК</h3>
+      <div class="row"><input id="url" type="text" inputmode="url" placeholder="https://..."><button class="btn main" id="urlbtn">Открыть</button></div>
+      <h3>Это устройство</h3>
+      <button class="btn" id="logout" style="width:100%">Отключить этот телефон</button>
+    </section>
+  </main>
+  <nav>
+    <button data-t="chat" class="on"><span>💬</span>Чат</button><button data-t="ctl"><span>🎛</span>Пульт</button>
+    <button data-t="scr"><span>🖱</span>Экран</button><button data-t="pc"><span>💻</span>ПК</button>
+  </nav>
+</div>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var tok=null;try{tok=localStorage.getItem('nova_token')}catch(e){}
+  function api(path,body){
+    var o={method:body===undefined?'GET':'POST',headers:{'Authorization':'Bearer '+tok}};
+    if(body!==undefined){o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}
+    return fetch(path,o).then(function(r){if(r.status===401){logout();throw new Error('401')}return r});
+  }
+  function json(path,body){return api(path,body).then(function(r){return r.json()})}
+  function logout(){try{localStorage.removeItem('nova_token')}catch(e){}tok=null;start()}
+  function devName(){var m=navigator.userAgent.match(/Android[^;]*;\s*([^)]+)\)/);return m?m[1].trim():(/iPhone/.test(navigator.userAgent)?'iPhone':'Телефон')}
+
+  /* ---------- подключение ---------- */
+  function doPair(){
+    $('perr').textContent='';
+    fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:$('code').value.trim(),name:devName()})})
+      .then(function(r){return r.json().then(function(j){return[r.status,j]})})
+      .then(function(a){
+        if(a[0]===200){tok=a[1].token;try{localStorage.setItem('nova_token',tok)}catch(e){}history.replaceState(null,'','/');start()}
+        else $('perr').textContent=a[1].error||'Не получилось'})
+      .catch(function(){$('perr').textContent='Нет связи с компьютером'});
+  }
+  $('pbtn').onclick=doPair;
+  $('code').addEventListener('keydown',function(e){if(e.key==='Enter')doPair()});
+
+  /* ---------- вкладки ---------- */
+  var tabs=['chat','ctl','scr','pc'],timers=[];
+  function tab(t){
+    tabs.forEach(function(x){$('t-'+x).hidden=(x!==t)});
+    document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.t===t)});
+    timers.forEach(clearInterval);timers=[];
+    if(t==='ctl')loadMacros();
+    if(t==='pc'){loadStat();timers.push(setInterval(loadStat,4000))}
+    if(t==='scr'){shot();timers.push(setInterval(function(){if($('auto').checked)shot()},2000))}
+  }
+  document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){tab(b.dataset.t)}});
+
+  /* ---------- чат ---------- */
+  function bubble(cls,text,small){
+    var d=document.createElement('div');d.className='msg '+cls;d.textContent=text;
+    if(small){var s=document.createElement('small');s.textContent=small;d.appendChild(s)}
+    $('log').appendChild(d);window.scrollTo(0,document.body.scrollHeight);return d;
+  }
+  function send(text){
+    text=(text||$('msg').value).trim();if(!text)return;$('msg').value='';
+    bubble('me',text);var w=bubble('bot','…');
+    json('/api/cmd',{text:text,speak:$('speak').checked}).then(function(j){
+      w.remove();if(j.reply||j.details)bubble('bot',j.reply||'Готово',(j.details||'').replace(/\*\*/g,'').replace(/`/g,''));else bubble('bot','Готово')})
+      .catch(function(){w.remove();bubble('bot','Не получилось связаться с компьютером')});
+  }
+  $('send').onclick=function(){send()};
+  $('msg').addEventListener('keydown',function(e){if(e.key==='Enter')send()});
+
+  /* ---------- кнопки ---------- */
+  document.querySelectorAll('[data-a]').forEach(function(b){b.onclick=function(){
+    if(b.dataset.confirm&&!confirm('Перевести компьютер в спящий режим?'))return;
+    json('/api/action',{a:b.dataset.a}).then(function(j){if(j.reply)toast(j.reply)})}});
+  function toast(t){var d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--card);padding:10px 16px;border-radius:14px;z-index:9';document.body.appendChild(d);setTimeout(function(){d.remove()},1800)}
+  function loadMacros(){json('/api/macros').then(function(j){
+    var box=$('macros');if(!j.macros.length)return;box.textContent='';
+    j.macros.forEach(function(n){var b=document.createElement('button');b.className='btn';b.textContent='▶ '+n;
+      b.onclick=function(){json('/api/cmd',{text:n,speak:false}).then(function(r){toast(r.reply||'Готово')})};box.appendChild(b)})})}
+
+  /* ---------- экран, тачпад, клавиатура ---------- */
+  var lastUrl=null,loading=false;
+  function shot(){
+    if(loading)return;loading=true;
+    api('/api/screen').then(function(r){return r.blob()}).then(function(b){
+      if(lastUrl)URL.revokeObjectURL(lastUrl);lastUrl=URL.createObjectURL(b);$('shot').src=lastUrl;loading=false}).catch(function(){loading=false});
+  }
+  $('shotbtn').onclick=shot;
+  $('shot').onclick=function(e){var r=this.getBoundingClientRect();json('/api/mouse',{fx:(e.clientX-r.left)/r.width,fy:(e.clientY-r.top)/r.height,click:'left'}).then(function(){setTimeout(shot,500)})};
+  var pad=$('pad'),tp={x:0,y:0,n:0,moved:0,t:0,dx:0,dy:0,sc:0,busy:false};
+  function avg(e,k){var s=0;for(var i=0;i<e.touches.length;i++)s+=e.touches[i][k];return s/e.touches.length}
+  pad.addEventListener('touchstart',function(e){e.preventDefault();tp.n=e.touches.length;tp.x=avg(e,'clientX');tp.y=avg(e,'clientY');tp.moved=0;tp.t=Date.now()},{passive:false});
+  pad.addEventListener('touchmove',function(e){e.preventDefault();tp.n=Math.max(tp.n,e.touches.length);
+    var x=avg(e,'clientX'),y=avg(e,'clientY'),dx=x-tp.x,dy=y-tp.y;tp.x=x;tp.y=y;tp.moved+=Math.abs(dx)+Math.abs(dy);
+    if(e.touches.length>=2)tp.sc+=dy;else{tp.dx+=dx*2.2;tp.dy+=dy*2.2}},{passive:false});
+  pad.addEventListener('touchend',function(e){e.preventDefault();if(tp.moved<10&&Date.now()-tp.t<350)json('/api/mouse',{click:tp.n>=2?'right':'left'})},{passive:false});
+  setInterval(function(){
+    if(tp.busy||(!tp.dx&&!tp.dy&&!tp.sc))return;
+    var b={dx:Math.round(tp.dx),dy:Math.round(tp.dy),scroll:Math.round(tp.sc/6)};tp.dx=tp.dy=tp.sc=0;
+    if(!b.dx&&!b.dy&&!b.scroll)return;tp.busy=true;json('/api/mouse',b).then(function(){tp.busy=false}).catch(function(){tp.busy=false});
+  },40);
+  document.querySelectorAll('[data-m]').forEach(function(b){b.onclick=function(){json('/api/mouse',{click:b.dataset.m})}});
+  document.querySelectorAll('[data-k]').forEach(function(b){b.onclick=function(){json('/api/key',{key:b.dataset.k})}});
+  $('kbtn').onclick=function(){var t=$('kbd').value;if(!t)return;json('/api/key',{text:t}).then(function(){$('kbd').value=''})};
+
+  /* ---------- ПК ---------- */
+  function loadStat(){json('/api/status').then(function(s){
+    $('title').textContent=s.name;$('state').textContent=s.state_text||'';$('dot').className='ok';
+    var h=[['Процессор',s.cpu+'%'],['Память',s.ram+'%'],['Диск свободно',s.disk_free+' ГБ'],['Батарея',s.battery==null?'нет':(s.battery+'%'+(s.charging?' ⚡':''))],['Версия Новы',s.version]];
+    var box=$('stat');box.textContent='';h.forEach(function(r){var d=document.createElement('div');d.textContent=r[0];var b=document.createElement('b');b.textContent=r[1];d.appendChild(b);box.appendChild(d)})
+  }).catch(function(){$('dot').className=''})}
+  $('clipbtn').onclick=function(){var t=$('clip').value;if(!t)return;json('/api/clip',{text:t}).then(function(){toast('Отправлено');$('clip').value=''})};
+  $('urlbtn').onclick=function(){var u=$('url').value.trim();if(!u)return;if(!/^https?:\/\//i.test(u))u='https://'+u;json('/api/open',{url:u}).then(function(j){toast(j.reply||'Открываю');$('url').value=''})};
+  $('logout').onclick=function(){if(confirm('Отключить этот телефон от Новы?'))logout()};
+
+  /* ---------- старт ---------- */
+  function start(){
+    if(!tok){$('app').hidden=true;$('pair').hidden=false;var m=location.search.match(/pair=(\d{6})/);if(m){$('code').value=m[1];doPair()}return}
+    $('pair').hidden=true;$('app').hidden=false;loadStat();setInterval(loadStat,10000);
+    bubble('bot','Привет! Напиши команду или вопрос.')
+  }
+  start();
+})();
+</script></body></html>"""
+
+
+def make_remote_server(app, port):
+    """Маленький сервер для пульта. Пускает только устройства из локальной сети, а команды только с личным ключом."""
+    class H(BaseHTTPRequestHandler):
+        timeout = 30
+
+        def log_message(self, *a): pass
+
+        def _send(self, code, body, ctype="application/json; charset=utf-8"):
+            if isinstance(body, (dict, list)): body = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            elif isinstance(body, str): body = body.encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store"); self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers(); self.wfile.write(body)
+
+        def _local(self):
+            try:
+                ip = ipaddress.ip_address(self.client_address[0].split("%")[0])
+                return ip.is_private or ip.is_loopback or ip.is_link_local
+            except Exception:
+                return False
+
+        def _auth(self):
+            h = self.headers.get("Authorization", "")
+            return app.remote_device(h[7:].strip()) if h.startswith("Bearer ") else None
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 65536: raise ValueError("слишком большой запрос")
+            return json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
+
+        def do_GET(self):
+            if not self._local(): return self._send(403, {"error": "только локальная сеть"})
+            path = self.path.split("?")[0]
+            if path == "/": return self._send(200, REMOTE_HTML, "text/html; charset=utf-8")
+            if path == "/manifest.json":
+                return self._send(200, {"name": "Нова: пульт", "short_name": "Нова", "start_url": "/", "display": "standalone",
+                                        "background_color": "#0b0d1a", "theme_color": "#0b0d1a"}, "application/manifest+json")
+            if not self._auth(): return self._send(401, {"error": "нужно подключение"})
+            try:
+                if path == "/api/status": return self._send(200, app.remote_status())
+                if path == "/api/macros": return self._send(200, {"macros": list(app.mem.d.get("macros", {}))})
+                if path == "/api/screen": return self._send(200, app.remote_screen(), "image/jpeg")
+            except Exception as ex:
+                log_err("remote-get", ex); return self._send(500, {"error": str(ex)[:200]})
+            self._send(404, {"error": "нет такой страницы"})
+
+        def do_POST(self):
+            if not self._local(): return self._send(403, {"error": "только локальная сеть"})
+            path = self.path.split("?")[0]
+            try:
+                body = self._body()
+                if path == "/api/pair":
+                    code, obj = app.remote_pair(self.client_address[0], body.get("code", ""), str(body.get("name", "")))
+                    return self._send(code, obj)
+                if not self._auth(): return self._send(401, {"error": "нужно подключение"})
+                if path == "/api/cmd": return self._send(200, app.remote_cmd(str(body.get("text", "")), bool(body.get("speak"))))
+                if path == "/api/action": return self._send(200, {"reply": app.remote_action(str(body.get("a", "")))})
+                if path == "/api/mouse": return self._send(200, {"reply": app.remote_mouse(body)})
+                if path == "/api/key": return self._send(200, {"reply": app.remote_key(body)})
+                if path == "/api/clip": return self._send(200, {"reply": app.remote_clip(str(body.get("text", "")))})
+                if path == "/api/open": return self._send(200, {"reply": app.remote_open(str(body.get("url", "")))})
+            except Exception as ex:
+                log_err("remote-post", ex); return self._send(500, {"error": str(ex)[:200]})
+            self._send(404, {"error": "нет такой страницы"})
+
+    class Srv(ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+    return Srv(("0.0.0.0", int(port)), H)
 
 
 # ---------- память и настройки ----------
@@ -1387,6 +1697,8 @@ class App(QMainWindow):
         threading.Thread(target=self.wake_loop, daemon=True).start()
         threading.Thread(target=self.update_loop, daemon=True).start()
         threading.Thread(target=self.hotkey_loop, daemon=True).start()
+        self.remote_srv, self.remote_code, self._pair_fail = None, None, {}
+        if c.get("remote_on"): QTimer.singleShot(1500, self.remote_start)
         retranslate(self)
 
     # ---------- горячая клавиша, «что нового», перезапуск, музыка ----------
@@ -1489,6 +1801,193 @@ class App(QMainWindow):
             except Exception as ex2:
                 log_err("recognize-flac", ex2); raise sr.RequestError(str(ex2))
 
+    # ---------- пульт для телефона ----------
+    def remote_port(self):
+        try: return max(1024, min(65535, int(self.mem.cfg.get("remote_port", 8765))))
+        except Exception: return 8765
+
+    def remote_start(self):
+        if self.remote_srv is not None: return
+        try:
+            srv = make_remote_server(self, self.remote_port())
+        except Exception as ex:
+            log_err("remote-start", ex)
+            self.ui(self.put, f"Пульт не запустился: порт {self.remote_port()} занят или закрыт ({ex}). Смени порт в настройках.\n\n", "time"); return
+        self.remote_srv = srv
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.ui(self.put, f"Пульт включён: http://{lan_ip()}:{self.remote_port()}\n\n", "time")
+
+    def remote_stop(self):
+        srv, self.remote_srv = self.remote_srv, None
+        if srv: threading.Thread(target=lambda: (srv.shutdown(), srv.server_close()), daemon=True).start()
+
+    def toggle_remote(self, on):
+        self.cfg_set("remote_on", bool(on))
+        (self.remote_start if on else self.remote_stop)()
+
+    def remote_device(self, token):
+        if not token: return None
+        h = hashlib.sha256(token.encode("utf-8")).hexdigest().encode()
+        for d in self.mem.d.get("remote_devices", []):
+            if hmac.compare_digest(d["hash"].encode(), h):
+                d["last"] = time.strftime("%d.%m %H:%M"); return d
+        return None
+
+    def remote_pair(self, ip, code, name):
+        now = time.time()
+        fails, until = self._pair_fail.get(ip, (0, 0))
+        if until > now: return 429, {"error": "Слишком много попыток. Подожди минуту."}
+        cur = self.remote_code
+        if not cur or now > cur["exp"]:
+            return 400, {"error": "Код устарел. Нажми «Показать код подключения» в Нове."}
+        if not hmac.compare_digest(str(code).encode("utf-8"), cur["code"].encode()):
+            fails += 1; self._pair_fail[ip] = (fails, now + 60 if fails >= 5 else 0)
+            cur["fails"] += 1
+            if cur["fails"] >= 8: self.remote_code = None
+            return 403, {"error": "Неверный код."}
+        token = secrets.token_urlsafe(32)
+        name = (name or "Телефон").strip()[:40] or "Телефон"
+        with self.mem.lock:
+            devs = self.mem.d.setdefault("remote_devices", [])
+            devs.append({"name": name, "hash": hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                         "added": time.strftime("%d.%m %H:%M"), "last": time.strftime("%d.%m %H:%M")})
+            self.mem.d["remote_devices"] = devs[-10:]
+        self.mem.save(); self.remote_code = None; self._pair_fail.pop(ip, None)
+        self.ui(self.put, f"📱 Подключён телефон: {name}\n\n", "time")
+        return 200, {"token": token, "name": self.mem.cfg["name"]}
+
+    def remote_revoke(self, h, dlg=None):
+        with self.mem.lock:
+            self.mem.d["remote_devices"] = [d for d in self.mem.d.get("remote_devices", []) if d["hash"] != h]
+        self.mem.save()
+        if dlg is not None: dlg.close()
+        self.flash("Устройство отключено", 2500)
+
+    def remote_cmd(self, text, speak=False):
+        """Команда с телефона: проходит тот же путь, что и голос, но опасные действия закрыты."""
+        text = (text or "").strip()[:500]
+        if not text: return {"reply": "", "details": ""}
+        ru = en_to_ru(text) if UI_LANG == "en" else text
+        if REMOTE_DENY.search(ru) or REMOTE_DENY.search(text):
+            return {"reply": "Это нельзя делать с пульта, только на самом компьютере.", "details": ""}
+        if not self.take():
+            return {"reply": "Я сейчас занята, повтори через секунду.", "details": ""}
+        _TL.remote = True; self.silent = not speak
+        prev, self.last_ai = self.last_ai, ""
+        try:
+            self.ui(self.user_msg, "📱 " + text); self.mem.request(text); self.set_state("thinking")
+            res = self.route(text)
+            reply = details = ""
+            if isinstance(res, tuple):
+                reply, details = tr(str(res[0])), tr(str(res[1] or "")); self.say(*res)
+            elif res:
+                reply = tr(str(res)); self.say(res)
+            else:
+                full = self.last_ai
+                m = DETAILS_RE.search(full)
+                reply = (full[:m.start()] if m else full).strip()
+                details = full[m.end():].strip(" -\n") if m else ""
+            if not self.last_ai: self.last_ai = prev
+            return {"reply": reply, "details": details}
+        except Exception as ex:
+            log_err("remote-cmd", ex); return {"reply": "Ошибка: " + str(ex)[:200], "details": ""}
+        finally:
+            _TL.remote = False; self.silent = False; self.release()
+            self.set_state("waiting" if self.mem.cfg["wake"] else "idle")
+
+    def remote_action(self, a):
+        c = self.mem.cfg
+        if os.name != "nt": return "Работает только в Windows."
+        if a == "lock": ctypes.windll.user32.LockWorkStation(); return "Заблокировано."
+        if a == "sleep":
+            if not c["allow_power"]: return "Сон выключен в настройках Новы."
+            subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"]); return "Засыпаю."
+        if not c["allow_control"]: return "Управление выключено в настройках Новы."
+        acts = {"playpause": lambda: self.press_key(0xB3), "next": lambda: self.press_key(0xB0), "prev": lambda: self.press_key(0xB1),
+                "volup": lambda: self.press_key(0xAF, 5), "voldown": lambda: self.press_key(0xAE, 5), "mute": lambda: self.press_key(0xAD),
+                "showdesktop": lambda: key_combo(0x5B, 0x44), "taskview": lambda: key_combo(0x5B, 0x09),
+                "desk_next": lambda: self.desk(1), "desk_prev": lambda: self.desk(-1)}
+        if a not in acts: return "Такого действия нет."
+        acts[a](); return "Готово."
+
+    def remote_mouse(self, b):
+        if not self.mem.cfg["allow_control"]: return "Управление выключено в настройках Новы."
+        w, h = screen_size()
+        if "fx" in b:
+            mouse_move(int(max(0, min(1, float(b["fx"]))) * (w - 1)), int(max(0, min(1, float(b["fy"]))) * (h - 1)))
+        if "dx" in b:
+            x, y = mouse_pos()
+            mouse_move(max(0, min(w - 1, x + int(float(b["dx"])))), max(0, min(h - 1, y + int(float(b.get("dy", 0))))))
+        if b.get("scroll"): mouse_wheel(-int(max(-30, min(30, float(b["scroll"])))) * 120)
+        cl = b.get("click")
+        if cl == "left": mouse_click()
+        elif cl == "right": mouse_click("right")
+        elif cl == "double": mouse_click("left", 2)
+        return "ok"
+
+    def remote_key(self, b):
+        if not self.mem.cfg["allow_control"]: return "Управление выключено в настройках Новы."
+        keys = {"enter": 0x0D, "backspace": 0x08, "esc": 0x1B, "tab": 0x09, "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
+                "delete": 0x2E, "space": 0x20}
+        if b.get("key") in keys: key_combo(keys[b["key"]])
+        if b.get("text"): send_text(str(b["text"])[:300])
+        return "ok"
+
+    def remote_clip(self, text):
+        text = text[:5000]
+        if text: self.on_main(lambda: self.copy_text(text))
+        return "ok"
+
+    def remote_open(self, url):
+        url = url.strip()[:2000]
+        if not re.match(r"https?://[^\s]+$", url, re.I): return "Нужна ссылка вида https://..."
+        webbrowser.open(url); return "Открываю на компьютере."
+
+    def remote_status(self):
+        vm = psutil.virtual_memory(); disk = psutil.disk_usage(os.path.abspath(os.sep)); bat = psutil.sensors_battery()
+        return {"name": self.mem.cfg["name"], "version": VERSION, "state": self.state_, "state_text": tr({"idle": "ждёт", "waiting": "слушает", "listening": "слушает", "thinking": "думает", "speaking": "говорит"}.get(self.state_, "")),
+                "cpu": round(psutil.cpu_percent(interval=None)), "ram": round(vm.percent), "disk_free": round(disk.free / 1e9),
+                "battery": round(bat.percent) if bat else None, "charging": bool(bat and bat.power_plugged)}
+
+    def remote_screen(self, width=900):
+        from PIL import ImageGrab
+        im = ImageGrab.grab().convert("RGB")
+        if im.width > width: im = im.resize((width, max(1, int(im.height * width / im.width))))
+        buf = io.BytesIO(); im.save(buf, "JPEG", quality=60)
+        return buf.getvalue()
+
+    def show_pair_dialog(self):
+        if not self.mem.cfg.get("remote_on"):
+            self.flash("Сначала включи пульт переключателем выше", 3500); return
+        self.remote_start()
+        code = f"{secrets.randbelow(10 ** 6):06d}"
+        self.remote_code = {"code": code, "exp": time.time() + 300, "fails": 0}
+        url = f"http://{lan_ip()}:{self.remote_port()}/"
+        d = QDialog(self); d.setWindowTitle("Подключение телефона"); d.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        lay = QVBoxLayout(d); lay.setContentsMargins(22, 18, 22, 18); lay.setSpacing(10)
+        head = QLabel("Телефон и компьютер должны быть в одной сети Wi-Fi.\nНаведи камеру телефона на QR-код или открой в браузере адрес ниже и введи код.")
+        head.setWordWrap(True); lay.addWidget(head)
+        qr = QLabel(); qr.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        try:
+            import qrcode
+            from PySide6.QtGui import QPixmap
+            im = qrcode.make(f"{url}?pair={code}").get_image().convert("RGB").resize((240, 240))
+            qr.setPixmap(QPixmap.fromImage(QImage(im.tobytes(), 240, 240, 720, QImage.Format.Format_RGB888).copy()))
+        except Exception as ex:
+            log_err("qr", ex); qr.setText("(QR-код недоступен: используй адрес и код ниже)")
+        lay.addWidget(qr)
+        info = QLabel(f"Адрес: {url}\nКод: {code}   (действует 5 минут, одноразовый)")
+        info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse); info.setStyleSheet("font-size:15px;font-weight:600;"); lay.addWidget(info)
+        devs = self.mem.d.get("remote_devices", [])
+        lay.addWidget(QLabel("Подключённые телефоны:" if devs else "Подключённых телефонов пока нет."))
+        for dv in list(devs):
+            row = QHBoxLayout(); row.addWidget(QLabel(f"{dv['name']} · {dv.get('last', dv['added'])}"), 1)
+            b = QPushButton("Отозвать"); b.setObjectName("chip"); b.clicked.connect(lambda _=False, h=dv["hash"]: self.remote_revoke(h, d))
+            row.addWidget(b); lay.addLayout(row)
+        warn = QLabel("Пульт работает только в домашней сети. Не включай его в общественных сетях: связь не шифруется.")
+        warn.setWordWrap(True); warn.setStyleSheet(f"color:{MUTE};"); lay.addWidget(warn)
+        retranslate(d); self._pair_dlg = d; d.show()
+
     # ---------- потокобезопасный UI ----------
     def ui(self, fn, *a): self.bridge.call.emit(lambda: fn(*a))
 
@@ -1550,6 +2049,8 @@ class App(QMainWindow):
         for x in list(self.timers):
             try: x["tm"].cancel()
             except Exception: pass
+        try: self.remote_stop()
+        except Exception: pass
         tid = getattr(self, "_hk_tid", None)
         if tid and os.name == "nt":
             try: ctypes.windll.user32.PostThreadMessageW(tid, 0x0012, 0, 0)      # WM_QUIT: цикл горячей клавиши завершится и снимет её
@@ -2311,7 +2812,7 @@ class App(QMainWindow):
         return (f"Сценарий «{name}» выполнен.", "\n".join(log))
 
     def confirm(self, msg, force=False):
-        if not force and not self.mem.cfg["confirm_actions"]: return True
+        if not force and not self.mem.cfg["confirm_actions"] and not getattr(_TL, "remote", False): return True
 
         def ask():
             self.show_front()
@@ -3099,6 +3600,13 @@ class App(QMainWindow):
                 else: self.pending = info; self.ui(self.show_update, info)
             threading.Thread(target=run, daemon=True).start(); self.flash("Проверяю обновления…")
         btn("Проверить обновления сейчас", check_now)
+
+        sec("Пульт на телефоне")
+        switch("Включить пульт (только в домашней сети Wi-Fi)", "remote_on", VIO, lambda v: self.toggle_remote(bool(v)))
+        entry("Порт пульта (после перезапуска)", "remote_port")
+        btn("Показать код подключения", self.show_pair_dialog)
+        note_r = QLabel("Телефон открывает страницу Новы в браузере. Выключение, перезагрузка и команды терминала с пульта недоступны. Windows может спросить разрешение для сети: выбери «Частные сети».")
+        note_r.setWordWrap(True); note_r.setStyleSheet(f"color:{MUTE};"); col.addWidget(note_r)
 
         sec("Данные")
         btn("Сохранить чат в файл…", self.save_chat)
