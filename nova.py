@@ -2,7 +2,7 @@ import sys, os
 if sys.stdout is None: sys.stdout = open(os.devnull, "w")     # exe без консоли: print() не должен падать
 if sys.stderr is None: sys.stderr = open(os.devnull, "w")
 
-VERSION = "7.3.0"                      # ← именно эту строку читает самообновление; при выпуске правь её и тег релиза (v7.0.0)
+VERSION = "7.4.0"                      # ← именно эту строку читает самообновление; при выпуске правь её и тег релиза (v7.0.0)
 REPO = "fundreamer365/Nova"
 
 from difflib import SequenceMatcher
@@ -69,7 +69,8 @@ DEFAULT_CFG = dict(
     vision=True, img_side=1280,
     auto_update=True, update_hours=6, auto_install=False, autostart=False, tray_close=False,
     hotkey="ctrl+alt+space", hotkey_on=True, skin="Волны", ui_theme="Ночь",
-    remote_on=False, remote_port=8765)
+    remote_on=False, remote_port=8765,
+    tg_on=False, tg_token="", tg_owner=0)
 UI_KEYS = {"font_size", "topmost", "opacity", "theme"}
 
 BG, PANEL, CARD, TEXT, MUTE = "#0b0d1a", "#151932", "#1f2547", "#eceeff", "#7f86b8"
@@ -602,6 +603,10 @@ EN_EXACT = {
     "Не вижу, что сейчас играет: нужен открытый Spotify или вкладка YouTube.": "I can't tell what's playing: I need Spotify open or a YouTube tab.",
     "Мелкие улучшения и исправления": "Minor improvements and fixes",
     "Проверяю ИИ…": "Testing the AI…",
+    "Telegram: управление из любой точки": "Telegram: control from anywhere",
+    "Включить управление через Telegram-бота": "Turn on control through a Telegram bot",
+    "Токен бота (из @BotFather)": "Bot token (from @BotFather)", "Подключить Telegram (показать код)": "Connect Telegram (show the code)",
+    "Подключение Telegram": "Connect Telegram", "Забыть владельца (отвязать)": "Forget the owner (unlink)",
     "Пульт на телефоне": "Phone remote", "Включить пульт (только в домашней сети Wi-Fi)": "Turn on the remote (home Wi-Fi only)",
     "Порт пульта (после перезапуска)": "Remote port (after restart)", "Показать код подключения": "Show the pairing code",
     "Подключение телефона": "Connect a phone", "Отозвать": "Revoke",
@@ -1075,7 +1080,7 @@ label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:cent
     <section id="t-chat">
       <div id="log"></div>
       <label class="chk"><input type="checkbox" id="speak"> озвучивать на компьютере</label>
-      <div class="row"><input id="msg" type="text" placeholder="Команда или вопрос" autocomplete="off"><button class="btn main" id="send">➤</button></div>
+      <div class="row"><input id="msg" type="text" placeholder="Команда или вопрос" autocomplete="off"><button class="btn" id="mic" hidden>🎤</button><button class="btn main" id="send">➤</button></div>
     </section>
     <section id="t-ctl" hidden>
       <h3>Музыка и звук</h3>
@@ -1113,7 +1118,10 @@ label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:cent
       <button class="btn main" id="clipbtn" style="width:100%;margin-top:8px">Отправить в буфер</button>
       <h3>Открыть на ПК</h3>
       <div class="row"><input id="url" type="text" inputmode="url" placeholder="https://..."><button class="btn main" id="urlbtn">Открыть</button></div>
+      <h3>Файл с телефона на ПК</h3>
+      <input type="file" id="upfile" hidden><button class="btn" id="upbtn" style="width:100%">Выбрать файл (до 15 МБ)</button>
       <h3>Это устройство</h3>
+      <button class="btn" id="chg" hidden style="width:100%;margin-bottom:8px">Сменить компьютер</button>
       <button class="btn" id="logout" style="width:100%">Отключить этот телефон</button>
     </section>
   </main>
@@ -1174,6 +1182,12 @@ label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:cent
       .catch(function(){w.remove();bubble('bot','Не получилось связаться с компьютером')});
   }
   $('send').onclick=function(){send()};
+  var hasApp=!!window.NovaApp,SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(hasApp||(SR&&window.isSecureContext))$('mic').hidden=false;
+  $('mic').onclick=function(){
+    if(hasApp){window.NovaApp.listen();return}
+    var r=new SR();r.lang=navigator.language||'ru-RU';r.onresult=function(e){send(e.results[0][0].transcript)};r.start()};
+  window.novaVoice=function(t){send(t)};
   $('msg').addEventListener('keydown',function(e){if(e.key==='Enter')send()});
 
   /* ---------- кнопки ---------- */
@@ -1220,6 +1234,10 @@ label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:cent
   $('clipbtn').onclick=function(){var t=$('clip').value;if(!t)return;json('/api/clip',{text:t}).then(function(){toast('Отправлено');$('clip').value=''})};
   $('urlbtn').onclick=function(){var u=$('url').value.trim();if(!u)return;if(!/^https?:\/\//i.test(u))u='https://'+u;json('/api/open',{url:u}).then(function(j){toast(j.reply||'Открываю');$('url').value=''})};
   $('logout').onclick=function(){if(confirm('Отключить этот телефон от Новы?'))logout()};
+  if(window.NovaApp){$('chg').hidden=false;$('chg').onclick=function(){window.NovaApp.changeServer()}}
+  $('upbtn').onclick=function(){$('upfile').click()};
+  $('upfile').onchange=function(){var f=this.files[0];if(!f)return;if(f.size>15*1024*1024){toast('Файл больше 15 МБ');return}
+    var rd=new FileReader();rd.onload=function(){json('/api/upload',{name:f.name,data:rd.result.split(',')[1]}).then(function(j){toast(j.reply||'Готово')})};rd.readAsDataURL(f);this.value=''};
 
   /* ---------- старт ---------- */
   function start(){
@@ -1260,7 +1278,8 @@ def make_remote_server(app, port):
 
         def _body(self):
             n = int(self.headers.get("Content-Length") or 0)
-            if n > 65536: raise ValueError("слишком большой запрос")
+            lim = 25_000_000 if self.path.startswith("/api/upload") else 65536
+            if n > lim: raise ValueError("слишком большой запрос")
             return json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
 
         def do_GET(self):
@@ -1294,6 +1313,7 @@ def make_remote_server(app, port):
                 if path == "/api/key": return self._send(200, {"reply": app.remote_key(body)})
                 if path == "/api/clip": return self._send(200, {"reply": app.remote_clip(str(body.get("text", "")))})
                 if path == "/api/open": return self._send(200, {"reply": app.remote_open(str(body.get("url", "")))})
+                if path == "/api/upload": return self._send(200, {"reply": app.remote_upload(str(body.get("name", "")), str(body.get("data", "")))})
             except Exception as ex:
                 log_err("remote-post", ex); return self._send(500, {"error": str(ex)[:200]})
             self._send(404, {"error": "нет такой страницы"})
@@ -1302,6 +1322,21 @@ def make_remote_server(app, port):
         daemon_threads = True
         allow_reuse_address = True
     return Srv(("0.0.0.0", int(port)), H)
+
+
+TG_API = "https://api.telegram.org"
+TG_MENU = [[("⏮", "a:prev"), ("⏯", "a:playpause"), ("⏭", "a:next")], [("🔉", "a:voldown"), ("🔇", "a:mute"), ("🔊", "a:volup")],
+           [("🔒 Блок", "a:lock"), ("🖥 Свернуть всё", "a:showdesktop")], [("◀ Стол", "a:desk_prev"), ("▶ Стол", "a:desk_next")],
+           [("📸 Экран", "s:screen"), ("📊 Статус", "s:status")], [("💤 Сон", "s:sleep")]]
+
+
+def tg_kb(menu=None):
+    return [[{"text": t, "callback_data": d} for t, d in row] for row in (menu or TG_MENU)]
+
+
+def tg_clean(ex):
+    """Убирает токен бота из текста ошибки, чтобы он не попал в лог."""
+    return re.sub(r"bot\d+:[A-Za-z0-9_-]+", "bot***", str(ex))
 
 
 # ---------- память и настройки ----------
@@ -1323,13 +1358,15 @@ class Memory:
             self.cfg["ui_lang"] = "en" if (fresh and sys_lang() != "ru") else "ru"
             if self.cfg["ui_lang"] == "en": self.cfg.update(voice="Ava · multilingual", lang="en-US", name="Nova")
         _k = str(self.cfg.get("ai_key", "")); self.cfg["ai_key"] = dpapi_unprotect(_k)
+        _t = str(self.cfg.get("tg_token", "")); self.cfg["tg_token"] = dpapi_unprotect(_t)
         self.d["cfg"] = self.cfg
-        if _k and not _k.startswith("dpapi:"): self.save()      # старый ключ в открытом виде: сразу шифруем
+        if (_k and not _k.startswith("dpapi:")) or (_t and not _t.startswith("dpapi:")): self.save()      # старый ключ в открытом виде: сразу шифруем
 
     def _for_disk(self):
         """Копия данных для записи на диск: ключ ИИ шифруется средствами Windows."""
         data = dict(self.d); cfg = dict(self.cfg)
         if cfg.get("ai_key"): cfg["ai_key"] = dpapi_protect(str(cfg["ai_key"]))
+        if cfg.get("tg_token"): cfg["tg_token"] = dpapi_protect(str(cfg["tg_token"]))
         data["cfg"] = cfg
         return data
 
@@ -1699,6 +1736,8 @@ class App(QMainWindow):
         threading.Thread(target=self.hotkey_loop, daemon=True).start()
         self.remote_srv, self.remote_code, self._pair_fail = None, None, {}
         if c.get("remote_on"): QTimer.singleShot(1500, self.remote_start)
+        self.tg_gen, self.tg_code = 0, None
+        if c.get("tg_on"): QTimer.singleShot(2000, self.tg_start)
         retranslate(self)
 
     # ---------- горячая клавиша, «что нового», перезапуск, музыка ----------
@@ -1988,6 +2027,201 @@ class App(QMainWindow):
         warn.setWordWrap(True); warn.setStyleSheet(f"color:{MUTE};"); lay.addWidget(warn)
         retranslate(d); self._pair_dlg = d; d.show()
 
+    # ---------- загрузка файла с телефона ----------
+    def remote_upload(self, name, data_b64):
+        import binascii
+        try: blob = base64.b64decode(data_b64, validate=True)
+        except (binascii.Error, ValueError): return "Файл не удалось прочитать."
+        if len(blob) > 15 * 1024 * 1024: return "Файл больше 15 МБ."
+        d = Path(self.mem.cfg["work_dir"]) / "Из телефона"; d.mkdir(parents=True, exist_ok=True)
+        p = unique_path(d / safe_name(os.path.basename(name or "файл")))
+        p.write_bytes(blob); self.last_path = str(p)
+        self.ui(self.put, f"📱 Получен файл: {p.name}\n\n", "time")
+        return f"Сохранено на ПК: {p.name}"
+
+    # ---------- Telegram: управление из любой точки ----------
+    def tg_token(self):
+        return str(self.mem.cfg.get("tg_token", "")).strip()
+
+    def tg_call(self, method, params=None, files=None, timeout=15):
+        tok = self.tg_token()
+        if not tok: raise RuntimeError("не указан токен бота")
+        try:
+            if files: r = requests.post(f"{TG_API}/bot{tok}/{method}", data=params or {}, files=files, timeout=max(timeout, 60))
+            else: r = requests.post(f"{TG_API}/bot{tok}/{method}", json=params or {}, timeout=timeout)
+            return r.json()
+        except requests.RequestException as ex:
+            raise RuntimeError(tg_clean(ex))
+
+    def tg_start(self):
+        if not self.tg_token():
+            self.ui(self.put, "Telegram: вставь токен бота в настройках.\n\n", "time"); return
+        self.tg_gen += 1
+        threading.Thread(target=self.tg_loop, args=(self.tg_gen,), daemon=True).start()
+
+    def tg_stop(self): self.tg_gen += 1
+
+    def toggle_tg(self, on):
+        self.cfg_set("tg_on", bool(on))
+        (self.tg_start if on else self.tg_stop)()
+
+    def tg_loop(self, gen):
+        offset, wait = 0, 2
+        while gen == self.tg_gen:
+            try:
+                data = self.tg_call("getUpdates", {"timeout": 25, "offset": offset, "allowed_updates": ["message", "callback_query"]}, timeout=40)
+                if not data.get("ok"):
+                    code = data.get("error_code")
+                    if code == 401:
+                        self.ui(self.put, "Telegram: токен бота не подошёл. Проверь его в настройках.\n\n", "time"); return
+                    if code == 409: time.sleep(10); continue
+                    raise RuntimeError(str(data)[:200])
+                wait = 2
+                for u in data.get("result", []):
+                    offset = u["update_id"] + 1
+                    threading.Thread(target=self.tg_handle, args=(u,), daemon=True).start()
+            except Exception as ex:
+                log_err("tg-loop", RuntimeError(tg_clean(ex)))
+                time.sleep(wait); wait = min(60, wait * 2)
+
+    def tg_send(self, chat, text, kb=None):
+        text = (text or "").strip() or "Готово."
+        chunks = [text[i:i + 3900] for i in range(0, len(text), 3900)]
+        for i, ch in enumerate(chunks):
+            p = {"chat_id": chat, "text": ch}
+            if kb and i == len(chunks) - 1: p["reply_markup"] = {"inline_keyboard": kb}
+            self.tg_call("sendMessage", p)
+
+    def tg_notify(self, text):
+        """Напоминания и сообщения от Новы приходят и в Telegram (если он подключён)."""
+        owner = self.mem.cfg.get("tg_owner")
+        if not (self.mem.cfg.get("tg_on") and owner and self.tg_token()): return
+
+        def go():
+            try: self.tg_send(owner, text)
+            except Exception as ex: log_err("tg-notify", RuntimeError(tg_clean(ex)))
+        threading.Thread(target=go, daemon=True).start()
+
+    def tg_pair(self, chat, uid, text):
+        if not text.startswith("/start"): return
+        cur, parts = self.tg_code, text.split()
+        if not cur or time.time() > cur["exp"]:
+            self.tg_send(chat, "Нет активного кода. Нажми «Подключить Telegram» в настройках Новы и отправь /start КОД."); return
+        if len(parts) < 2 or not hmac.compare_digest(parts[1].encode("utf-8"), cur["code"].encode()):
+            cur["fails"] += 1
+            if cur["fails"] >= 5: self.tg_code = None
+            self.tg_send(chat, "Неверный код."); return
+        self.tg_code = None; self.cfg_set("tg_owner", uid)
+        self.ui(self.put, "✈️ Telegram подключён.\n\n", "time")
+        self.tg_send(chat, "✅ Подключено. Теперь я отвечаю только тебе.\nПиши команды текстом, как Нове на компьютере, или жми кнопки.", tg_kb())
+
+    def tg_handle(self, u):
+        try:
+            c = self.mem.cfg
+            cb = u.get("callback_query")
+            if cb:
+                self.tg_call("answerCallbackQuery", {"callback_query_id": cb["id"]})
+                if cb["from"]["id"] == c.get("tg_owner") and cb.get("message"):
+                    self.tg_action(cb["message"]["chat"]["id"], cb.get("data", ""))
+                return
+            m = u.get("message")
+            if not m or m["chat"].get("type") != "private": return
+            chat, uid, text = m["chat"]["id"], m["from"]["id"], (m.get("text") or "").strip()
+            owner = c.get("tg_owner") or 0
+            if not owner: self.tg_pair(chat, uid, text); return
+            if uid != owner: return
+            low = text.lower()
+            if m.get("document") or m.get("photo"): self.tg_receive(chat, m); return
+            if low in ("/start", "/menu", "меню"): self.tg_send(chat, "Что сделать?", tg_kb()); return
+            if low in ("/help", "помощь"):
+                self.tg_send(chat, "Пиши команды как Нове: «таймер на 10 минут», «открой дискорд», любой вопрос.\n/menu: кнопки\n/screen: скриншот\n/status: состояние ПК\n"
+                                   "«пришли файл отчёт»: файл с компьютера\nФото и файлы, которые ты пришлёшь, сохранятся на ПК.", tg_kb()); return
+            if low in ("/screen", "экран", "скриншот", "покажи экран"): self.tg_screen(chat); return
+            if low in ("/status", "статус"): self.tg_status(chat); return
+            if mm := re.match(r"(?:пришли|отправь|скинь|send)\s+(?:мне\s+)?(?:файл|file)\s+(.+)$", text, re.I):
+                self.tg_send_file(chat, mm[1].strip().strip('"«»')); return
+            if not text: return
+            self.tg_call("sendChatAction", {"chat_id": chat, "action": "typing"})
+            res = self.remote_cmd(text, False)
+            out = res["reply"] or "Готово."
+            if res.get("details"): out += "\n\n" + res["details"].replace("**", "").replace("`", "")
+            self.tg_send(chat, out)
+        except Exception as ex:
+            log_err("tg-handle", RuntimeError(tg_clean(ex)))
+
+    def tg_action(self, chat, data):
+        kind, _, val = data.partition(":")
+        if kind == "a": self.tg_send(chat, self.remote_action(val))
+        elif data == "s:screen": self.tg_screen(chat)
+        elif data == "s:status": self.tg_status(chat)
+        elif data == "s:sleep": self.tg_send(chat, "Точно перевести компьютер в сон?", tg_kb([[("Да, спать", "a:sleep"), ("Отмена", "s:cancel")]]))
+        elif data == "s:cancel": self.tg_send(chat, "Отменено.")
+
+    def tg_screen(self, chat):
+        self.tg_call("sendChatAction", {"chat_id": chat, "action": "upload_photo"})
+        self.tg_call("sendPhoto", {"chat_id": chat}, files={"photo": ("screen.jpg", self.remote_screen(1280), "image/jpeg")})
+
+    def tg_status(self, chat):
+        s = self.remote_status()
+        t = f"💻 {s['name']} {s['version']}\nПроцессор {s['cpu']}% · память {s['ram']}% · диск свободно {s['disk_free']} ГБ"
+        if s["battery"] is not None: t += f"\nБатарея {s['battery']}%" + (" (заряжается)" if s["charging"] else "")
+        self.tg_send(chat, t)
+
+    def tg_send_file(self, chat, name):
+        if not name or os.path.isabs(name) or re.search(r"[\\/:]|\.\.", name):
+            self.tg_send(chat, "Укажи только имя файла, без пути."); return
+        fs = self.find_files(name, limit=5)
+        p = fs[0] if fs else None
+        if not p or not os.path.isfile(p): self.tg_send(chat, "Файл не нашла."); return
+        if os.path.getsize(p) > 49 * 1024 * 1024: self.tg_send(chat, "Файл больше 50 МБ, Telegram не пропустит."); return
+        self.tg_call("sendChatAction", {"chat_id": chat, "action": "upload_document"})
+        with open(p, "rb") as f:
+            self.tg_call("sendDocument", {"chat_id": chat}, files={"document": (Path(p).name, f)})
+
+    def tg_receive(self, chat, m):
+        doc = m.get("document")
+        if doc: fid, name, size = doc["file_id"], doc.get("file_name") or "файл", doc.get("file_size", 0)
+        else:
+            ph = m["photo"][-1]; fid, name, size = ph["file_id"], time.strftime("фото_%Y%m%d_%H%M%S.jpg"), ph.get("file_size", 0)
+        if size > 20 * 1024 * 1024: self.tg_send(chat, "Telegram не отдаёт ботам файлы больше 20 МБ."); return
+        info = self.tg_call("getFile", {"file_id": fid})
+        if not info.get("ok"): self.tg_send(chat, "Не получилось получить файл."); return
+        try:
+            r = requests.get(f"{TG_API}/file/bot{self.tg_token()}/{info['result']['file_path']}", timeout=60); r.raise_for_status()
+        except requests.RequestException as ex:
+            raise RuntimeError(tg_clean(ex))
+        d = Path(self.mem.cfg["work_dir"]) / "Из Telegram"; d.mkdir(parents=True, exist_ok=True)
+        p = unique_path(d / safe_name(name)); p.write_bytes(r.content); self.last_path = str(p)
+        self.ui(self.put, f"✈️ Получен файл из Telegram: {p.name}\n\n", "time")
+        self.tg_send(chat, f"Сохранено на ПК: {p.name}")
+
+    def show_tg_dialog(self):
+        if not self.tg_token(): self.flash("Сначала вставь токен бота", 3500); return
+        if not self.mem.cfg.get("tg_on"): self.flash("Сначала включи переключатель Telegram", 3500); return
+
+        def work():
+            try: uname = self.tg_call("getMe")["result"]["username"]
+            except Exception as ex:
+                self.ui(self.put, f"Telegram: токен не подошёл ({ex}).\n\n", "time"); return
+            self.tg_code = {"code": f"{secrets.randbelow(10 ** 6):06d}", "exp": time.time() + 600, "fails": 0}
+            self.ui(self.tg_dialog, uname, self.tg_code["code"])
+        threading.Thread(target=work, daemon=True).start()
+
+    def tg_dialog(self, uname, code):
+        d = QDialog(self); d.setWindowTitle("Подключение Telegram"); d.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        lay = QVBoxLayout(d); lay.setContentsMargins(22, 18, 22, 18); lay.setSpacing(10)
+        lay.addWidget(QLabel("1) Открой в Telegram своего бота:"))
+        a = QLabel(f"@{uname}"); a.setStyleSheet("font-size:16px;font-weight:600;"); a.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse); lay.addWidget(a)
+        lay.addWidget(QLabel("2) Отправь ему это сообщение (код действует 10 минут):"))
+        c = QLabel(f"/start {code}"); c.setStyleSheet("font-size:20px;font-weight:700;"); c.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse); lay.addWidget(c)
+        owner = self.mem.cfg.get("tg_owner")
+        lay.addWidget(QLabel("Сейчас бот привязан к одному владельцу." if owner else "Владелец пока не привязан."))
+        b = QPushButton("Забыть владельца (отвязать)")
+        b.clicked.connect(lambda: (self.cfg_set("tg_owner", 0), self.flash("Владелец отвязан", 2500), d.close())); lay.addWidget(b)
+        w = QLabel("Бот отвечает только тебе. Команды и скриншоты проходят через серверы Telegram. Токен бота никому не показывай.")
+        w.setWordWrap(True); w.setStyleSheet(f"color:{MUTE};"); lay.addWidget(w)
+        retranslate(d); self._tg_dlg = d; d.show()
+
     # ---------- потокобезопасный UI ----------
     def ui(self, fn, *a): self.bridge.call.emit(lambda: fn(*a))
 
@@ -2051,6 +2285,7 @@ class App(QMainWindow):
             except Exception: pass
         try: self.remote_stop()
         except Exception: pass
+        self.tg_gen += 1
         tid = getattr(self, "_hk_tid", None)
         if tid and os.name == "nt":
             try: ctypes.windll.user32.PostThreadMessageW(tid, 0x0012, 0, 0)      # WM_QUIT: цикл горячей клавиши завершится и снимет её
@@ -2278,7 +2513,9 @@ class App(QMainWindow):
         item = next((x for x in self.timers if x["end"] == end), None)
         if not item: return
         self.timers.remove(item); self.beep()
-        self.notify(f"Напоминаю: {item['what']}." if item["what"] else "Таймер сработал!")
+        msg = f"Напоминаю: {item['what']}." if item["what"] else "Таймер сработал!"
+        self.tg_notify("⏰ " + msg)
+        self.notify(msg)
 
     def weather(self, city):
         cands = [city]
@@ -3607,6 +3844,13 @@ class App(QMainWindow):
         btn("Показать код подключения", self.show_pair_dialog)
         note_r = QLabel("Телефон открывает страницу Новы в браузере. Выключение, перезагрузка и команды терминала с пульта недоступны. Windows может спросить разрешение для сети: выбери «Частные сети».")
         note_r.setWordWrap(True); note_r.setStyleSheet(f"color:{MUTE};"); col.addWidget(note_r)
+
+        sec("Telegram: управление из любой точки")
+        switch("Включить управление через Telegram-бота", "tg_on", VIO, lambda v: self.toggle_tg(bool(v)))
+        entry("Токен бота (из @BotFather)", "tg_token")
+        btn("Подключить Telegram (показать код)", self.show_tg_dialog)
+        note_t = QLabel("Бесплатно и без настройки роутера: Нова сама спрашивает у Telegram, нет ли команд. Бот отвечает только привязанному владельцу.")
+        note_t.setWordWrap(True); note_t.setStyleSheet(f"color:{MUTE};"); col.addWidget(note_t)
 
         sec("Данные")
         btn("Сохранить чат в файл…", self.save_chat)
