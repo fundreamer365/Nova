@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
+// Версия берётся из тега app-vX.Y.Z (передаёт workflow); без неё собирается 1.0
+def appVer = project.findProperty('appVersion') ?: '1.0'
+def appCode = (project.findProperty('appCode') ?: '10000') as Integer
+
 android {
     namespace 'com.fundreamer365.nova'
     compileSdk 34
@@ -10,13 +14,31 @@ android {
         applicationId 'com.fundreamer365.nova'
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode appCode
+        versionName appVer
+    }
+
+    // Постоянный ключ подписи нужен, чтобы новые версии вставали поверх старых (автообновление).
+    // Его собирает workflow из секретов GitHub, если они заданы.
+    signingConfigs {
+        release {
+            def ks = System.getenv('KEYSTORE_FILE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias 'nova'
+                keyPassword System.getenv('KEYSTORE_PASSWORD')
+                storeType 'pkcs12'
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
+            if (System.getenv('KEYSTORE_FILE')) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

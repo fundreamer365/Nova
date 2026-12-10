@@ -27,11 +27,36 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Сборка APK
-        run: gradle -p android assembleDebug --no-daemon
+      - name: Версия из тега
+        id: ver
+        run: |
+          V="${GITHUB_REF_NAME#app-v}"
+          if ! [[ "$V" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then V="1.0"; fi
+          IFS=. read -r MA MI PA <<< "$V"
+          echo "name=$V" >> "$GITHUB_OUTPUT"
+          echo "code=$(( ${MA:-1} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))" >> "$GITHUB_OUTPUT"
 
-      - name: Имя файла
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Nova-Remote.apk
+      - name: Ключ подписи
+        id: sign
+        env:
+          KS: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$GITHUB_WORKSPACE/nova.p12"
+            echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/nova.p12" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Нет секрета KEYSTORE_B64: APK подписан временным ключом, и обновления поверх старых версий работать не будут"
+          fi
+
+      - name: Сборка APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ "${{ steps.sign.outputs.signed }}" = "true" ]; then TASK=assembleRelease; OUT=release/app-release.apk; else TASK=assembleDebug; OUT=debug/app-debug.apk; fi
+          gradle -p android "$TASK" --no-daemon -PappVersion="${{ steps.ver.outputs.name }}" -PappCode="${{ steps.ver.outputs.code }}"
+          cp "android/app/build/outputs/apk/$OUT" Nova-Remote.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -47,3 +72,4 @@ jobs:
           body: |
             Приложение-пульт для Новы. Установка: скачай Nova-Remote.apk на телефон, открой файл и разреши установку из этого источника.
             Телефон и компьютер должны быть в одной сети Wi-Fi, а в Нове включён пульт (настройки, «Пульт на телефоне»).
+            Обновления приложение предлагает само.
