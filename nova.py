@@ -2,7 +2,7 @@ import sys, os
 if sys.stdout is None: sys.stdout = open(os.devnull, "w")     # exe без консоли: print() не должен падать
 if sys.stderr is None: sys.stderr = open(os.devnull, "w")
 
-VERSION = "7.4.0"                      # ← именно эту строку читает самообновление; при выпуске правь её и тег релиза (v7.0.0)
+VERSION = "7.5.0"                      # ← именно эту строку читает самообновление; при выпуске правь её и тег релиза (v7.0.0)
 REPO = "fundreamer365/Nova"
 
 from difflib import SequenceMatcher
@@ -70,7 +70,7 @@ DEFAULT_CFG = dict(
     auto_update=True, update_hours=6, auto_install=False, autostart=False, tray_close=False,
     hotkey="ctrl+alt+space", hotkey_on=True, skin="Волны", ui_theme="Ночь",
     remote_on=False, remote_port=8765,
-    tg_on=False, tg_token="", tg_owner=0)
+    tg_on=False, tg_token="", tg_owner=0, tg_hello=True, license="")
 UI_KEYS = {"font_size", "topmost", "opacity", "theme"}
 
 BG, PANEL, CARD, TEXT, MUTE = "#0b0d1a", "#151932", "#1f2547", "#eceeff", "#7f86b8"
@@ -603,6 +603,9 @@ EN_EXACT = {
     "Не вижу, что сейчас играет: нужен открытый Spotify или вкладка YouTube.": "I can't tell what's playing: I need Spotify open or a YouTube tab.",
     "Мелкие улучшения и исправления": "Minor improvements and fixes",
     "Проверяю ИИ…": "Testing the AI…",
+    "Pro (подписка на Boosty)": "Pro (Boosty subscription)", "Ключ Pro (из поста для подписчиков)": "Pro key (from the subscribers post)",
+    "Проверить ключ": "Check the key", "Оформить подписку на Boosty": "Subscribe on Boosty",
+    "Писать мне в Telegram, когда Нова запускается": "Message me on Telegram when Nova starts",
     "Telegram: управление из любой точки": "Telegram: control from anywhere",
     "Включить управление через Telegram-бота": "Turn on control through a Telegram bot",
     "Токен бота (из @BotFather)": "Bot token (from @BotFather)", "Подключить Telegram (показать код)": "Connect Telegram (show the code)",
@@ -1034,40 +1037,45 @@ REMOTE_HTML = r"""<!doctype html>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:16px}
 [hidden]{display:none!important}
-header{display:flex;align-items:center;gap:10px;padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top))}
+#net{position:sticky;top:0;z-index:20;background:#b3261e;color:#fff;padding:10px 14px;text-align:center;font-size:14px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;padding-top:max(10px,env(safe-area-inset-top))}
+#net.ok{background:#1b8a4b}
+#net button{background:#fff;color:#7a1a14;border:0;border-radius:10px;padding:6px 12px;font-weight:600}
+header{display:flex;align-items:center;gap:10px;padding:12px 16px}
 header b{font-size:20px;flex:1}
 #dot{width:10px;height:10px;border-radius:50%;background:var(--mute)}
-#dot.ok{background:#4ade80}
+#dot.ok{background:#4ade80}#dot.bad{background:#f87171}
 main{padding:0 12px 96px}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--panel);padding-bottom:env(safe-area-inset-bottom);border-top:1px solid var(--card)}
-nav button{flex:1;background:none;border:0;color:var(--mute);padding:12px 0 10px;font:inherit;font-size:12px}
+nav button{flex:1;background:none;border:0;color:var(--mute);padding:10px 0 8px;font:inherit;font-size:11px}
 nav button span{display:block;font-size:20px}
 nav button.on{color:var(--cyan)}
-button,input,textarea{font:inherit;color:var(--text)}
+button,input,textarea,select{font:inherit;color:var(--text)}
 .btn{background:var(--card);border:0;border-radius:14px;padding:14px 8px;min-height:52px}
 .btn:active{background:var(--vio)}
 .btn.main{background:var(--cyan);color:#07202a;font-weight:700}
+body.offline .btn,body.offline #pad{opacity:.45}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
-input[type=text],input[type=search],textarea{width:100%;background:var(--panel);border:1px solid var(--card);border-radius:14px;padding:12px 14px}
+input[type=text],input[type=search],textarea,select{width:100%;background:var(--panel);border:1px solid var(--card);border-radius:14px;padding:12px 14px}
 textarea{min-height:80px;resize:vertical}
 h3{margin:18px 4px 8px;font-size:15px;color:var(--cyan)}
+.pro{font-size:11px;background:var(--vio);color:#fff;border-radius:8px;padding:1px 6px;margin-left:6px;vertical-align:middle}
 #log{display:flex;flex-direction:column;gap:8px;padding:8px 0;min-height:50vh}
 .msg{max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
-.me{align-self:flex-end;background:var(--vio)}
-.bot{align-self:flex-start;background:var(--panel)}
+.me{align-self:flex-end;background:var(--vio)}.bot{align-self:flex-start;background:var(--panel)}
 .bot small{display:block;margin-top:6px;color:var(--mute)}
-.row{display:flex;gap:8px;align-items:center}
-.row>input{flex:1}
+.row{display:flex;gap:8px;align-items:center}.row>input{flex:1}
+.row2{display:block;width:100%;text-align:left;margin:6px 0;padding:12px 14px}
+.lst{display:flex;flex-direction:column}
 label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:center;margin:6px 4px}
-#pad{height:200px;background:var(--panel);border:2px dashed var(--card);border-radius:18px;display:flex;align-items:center;justify-content:center;color:var(--mute);touch-action:none;user-select:none}
+#pad{height:200px;background:var(--panel);border:2px dashed var(--card);border-radius:18px;display:flex;align-items:center;justify-content:center;color:var(--mute);touch-action:none;user-select:none;text-align:center;padding:10px}
 #shot{width:100%;border-radius:12px;background:var(--panel);min-height:90px;display:block}
 .stat{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.stat div{background:var(--panel);border-radius:14px;padding:12px}
-.stat b{display:block;font-size:22px}
-.err{color:var(--pink);min-height:1.4em}
-#pair{max-width:420px;margin:0 auto;padding:40px 20px}
-#pair h1{margin:0 0 6px}
+.stat div{background:var(--panel);border-radius:14px;padding:12px}.stat b{display:block;font-size:22px}
+.err{color:var(--pink);min-height:1.4em}.note{color:var(--mute);font-size:14px;margin:6px 4px}
+input[type=range]{width:100%}
+#pair{max-width:420px;margin:0 auto;padding:40px 20px}#pair h1{margin:0 0 6px}
 </style></head><body>
+<div id="net" hidden><span id="nettxt"></span><button id="wake" hidden>Включить ПК</button></div>
 <div id="pair" hidden>
   <h1>Нова</h1><p style="color:var(--mute)">Введи код, который показывает Нова на компьютере (настройки, «Показать код подключения»).</p>
   <input id="code" type="text" inputmode="numeric" maxlength="6" placeholder="Код из 6 цифр" autocomplete="off">
@@ -1097,9 +1105,11 @@ label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:cent
       <div class="grid" id="macros"><span style="color:var(--mute);grid-column:1/-1">Сценариев пока нет. Создай голосом: «создай сценарий работа: открой дискорд, открой хром».</span></div>
     </section>
     <section id="t-scr" hidden>
-      <div class="row" style="margin:8px 0"><button class="btn" id="shotbtn" style="flex:1">Обновить экран</button><label class="chk" style="margin:0"><input type="checkbox" id="auto"> авто</label></div>
+      <div class="row" style="margin:8px 0"><button class="btn" id="shotbtn" style="flex:1">Обновить экран</button>
+        <select id="quality" style="width:auto"><option value="600">Лёгкое</option><option value="900" selected>Среднее</option><option value="1400">Чёткое</option></select>
+        <label class="chk" style="margin:0"><input type="checkbox" id="auto"> авто</label></div>
       <img id="shot" alt="Экран компьютера">
-      <p style="color:var(--mute);font-size:13px;margin:6px 4px">Нажми на картинку, чтобы кликнуть в этом месте.</p>
+      <p class="note">Нажми на картинку, чтобы кликнуть в этом месте.</p>
       <h3>Тачпад</h3>
       <div id="pad">Двигай пальцем · тап = клик · два пальца = прокрутка</div>
       <div class="grid"><button class="btn" data-m="left">Левая</button><button class="btn" data-m="double">Двойной</button><button class="btn" data-m="right">Правая</button></div>
@@ -1110,9 +1120,27 @@ label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:cent
         <button class="btn" data-k="left">←</button><button class="btn" data-k="up">↑</button><button class="btn" data-k="down">↓</button><button class="btn" data-k="right">→</button>
       </div>
     </section>
+    <section id="t-more" hidden>
+      <h3>Программы</h3>
+      <input id="appq" type="search" placeholder="Найти программу" autocomplete="off">
+      <div class="lst" id="apps"></div>
+      <h3>Процессы<span class="pro">Pro</span></h3>
+      <button class="btn" id="procbtn" style="width:100%">Показать, что занимает память</button>
+      <div class="lst" id="procs"></div>
+      <h3>Файлы на компьютере<span class="pro">Pro</span></h3>
+      <button class="btn" id="filebtn" style="width:100%">Открыть файлы</button>
+      <p class="note" id="crumb"></p>
+      <div class="lst" id="files"></div>
+      <h3>Буфер обмена ПК</h3>
+      <button class="btn" id="cget" style="width:100%">Показать буфер ПК</button>
+      <textarea id="cview" readonly placeholder="Здесь появится текст из буфера компьютера"></textarea>
+      <button class="btn" id="ccopy" style="width:100%;margin-top:8px">Скопировать на телефон</button>
+    </section>
     <section id="t-pc" hidden>
       <h3>Состояние компьютера</h3>
       <div class="stat" id="stat"></div>
+      <h3>Яркость экрана (ноутбуки)</h3>
+      <input type="range" id="bright" min="0" max="100" value="60">
       <h3>В буфер обмена ПК</h3>
       <textarea id="clip" placeholder="Текст или ссылка"></textarea>
       <button class="btn main" id="clipbtn" style="width:100%;margin-top:8px">Отправить в буфер</button>
@@ -1120,28 +1148,55 @@ label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:cent
       <div class="row"><input id="url" type="text" inputmode="url" placeholder="https://..."><button class="btn main" id="urlbtn">Открыть</button></div>
       <h3>Файл с телефона на ПК</h3>
       <input type="file" id="upfile" hidden><button class="btn" id="upbtn" style="width:100%">Выбрать файл (до 15 МБ)</button>
+      <div id="appbox" hidden>
+        <h3>Приложение</h3>
+        <p class="note" id="appver"></p>
+        <button class="btn" id="upd" style="width:100%;margin-bottom:8px">Проверить обновление приложения</button>
+        <button class="btn" id="chg" style="width:100%;margin-bottom:8px">Сменить компьютер</button>
+      </div>
       <h3>Это устройство</h3>
-      <button class="btn" id="chg" hidden style="width:100%;margin-bottom:8px">Сменить компьютер</button>
       <button class="btn" id="logout" style="width:100%">Отключить этот телефон</button>
     </section>
   </main>
   <nav>
-    <button data-t="chat" class="on"><span>💬</span>Чат</button><button data-t="ctl"><span>🎛</span>Пульт</button>
-    <button data-t="scr"><span>🖱</span>Экран</button><button data-t="pc"><span>💻</span>ПК</button>
+    <button data-t="chat" class="on"><span>💬</span>Чат</button><button data-t="ctl"><span>🎛</span>Пульт</button><button data-t="scr"><span>🖱</span>Экран</button>
+    <button data-t="more"><span>🧰</span>Ещё</button><button data-t="pc"><span>💻</span>ПК</button>
   </nav>
 </div>
 <script>
 (function(){
   var $=function(i){return document.getElementById(i)};
   var tok=null;try{tok=localStorage.getItem('nova_token')}catch(e){}
+  var APP=window.NovaApp||null,online=true,failN=0,lostAt='',loaded={};
+
+  /* ---------- связь с компьютером ---------- */
+  function p2(n){return(n<10?'0':'')+n}
+  function nowT(){var d=new Date();return p2(d.getHours())+':'+p2(d.getMinutes())}
+  function setNet(ok){
+    var n=$('net');
+    if(ok){failN=0;$('dot').className='ok';
+      if(!online){online=true;document.body.classList.remove('offline');n.className='ok';n.hidden=false;$('wake').hidden=true;$('nettxt').textContent='✅ Связь восстановлена';setTimeout(function(){if(online)n.hidden=true},2500)}}
+    else{failN++;
+      if(failN>=2&&online){online=false;lostAt=nowT();document.body.classList.add('offline');$('dot').className='bad';n.className='';n.hidden=false;
+        $('nettxt').textContent='⚠ Связь с компьютером потеряна в '+lostAt+'. Пробую подключиться снова…';$('wake').hidden=!(APP&&APP.hasMac&&APP.hasMac())}}
+  }
+  function ping(){
+    if(!tok)return;var c=new AbortController(),to=setTimeout(function(){c.abort()},3500);
+    fetch('/api/ping',{headers:{'Authorization':'Bearer '+tok},signal:c.signal}).then(function(r){clearTimeout(to);if(r.status===401){logout();return}setNet(true)}).catch(function(){clearTimeout(to);setNet(false)});
+  }
+  setInterval(ping,3000);
+  window.addEventListener('online',ping);window.addEventListener('offline',function(){failN=2;setNet(false)});
+  $('wake').onclick=function(){if(APP&&APP.wake)APP.wake()};
   function api(path,body){
     var o={method:body===undefined?'GET':'POST',headers:{'Authorization':'Bearer '+tok}};
     if(body!==undefined){o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}
-    return fetch(path,o).then(function(r){if(r.status===401){logout();throw new Error('401')}return r});
+    return fetch(path,o).then(function(r){setNet(true);if(r.status===401){logout();throw new Error('401')}return r}).catch(function(e){if(e.message!=='401')setNet(false);throw e});
   }
   function json(path,body){return api(path,body).then(function(r){return r.json()})}
   function logout(){try{localStorage.removeItem('nova_token')}catch(e){}tok=null;start()}
   function devName(){var m=navigator.userAgent.match(/Android[^;]*;\s*([^)]+)\)/);return m?m[1].trim():(/iPhone/.test(navigator.userAgent)?'iPhone':'Телефон')}
+  function toast(t){var d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--card);padding:10px 16px;border-radius:14px;z-index:30;max-width:90%;text-align:center';document.body.appendChild(d);setTimeout(function(){d.remove()},2200)}
+  function noNet(){toast('Нет связи с компьютером')}
 
   /* ---------- подключение ---------- */
   function doPair(){
@@ -1157,14 +1212,15 @@ label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:cent
   $('code').addEventListener('keydown',function(e){if(e.key==='Enter')doPair()});
 
   /* ---------- вкладки ---------- */
-  var tabs=['chat','ctl','scr','pc'],timers=[];
+  var tabs=['chat','ctl','scr','more','pc'],timers=[];
   function tab(t){
     tabs.forEach(function(x){$('t-'+x).hidden=(x!==t)});
     document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.t===t)});
     timers.forEach(clearInterval);timers=[];
     if(t==='ctl')loadMacros();
+    if(t==='more'&&!loaded.apps){loaded.apps=1;loadApps()}
     if(t==='pc'){loadStat();timers.push(setInterval(loadStat,4000))}
-    if(t==='scr'){shot();timers.push(setInterval(function(){if($('auto').checked)shot()},2000))}
+    if(t==='scr'){shot();timers.push(setInterval(function(){if($('auto').checked&&online)shot()},2000))}
   }
   document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){tab(b.dataset.t)}});
 
@@ -1175,39 +1231,40 @@ label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:cent
     $('log').appendChild(d);window.scrollTo(0,document.body.scrollHeight);return d;
   }
   function send(text){
-    text=(text||$('msg').value).trim();if(!text)return;$('msg').value='';
-    bubble('me',text);var w=bubble('bot','…');
+    text=(text||$('msg').value).trim();if(!text)return;
+    if(!online){noNet();return}
+    $('msg').value='';bubble('me',text);var w=bubble('bot','…');
     json('/api/cmd',{text:text,speak:$('speak').checked}).then(function(j){
       w.remove();if(j.reply||j.details)bubble('bot',j.reply||'Готово',(j.details||'').replace(/\*\*/g,'').replace(/`/g,''));else bubble('bot','Готово')})
-      .catch(function(){w.remove();bubble('bot','Не получилось связаться с компьютером')});
+      .catch(function(){w.remove();bubble('bot','Нет связи с компьютером. Я пробую подключиться снова.')});
   }
   $('send').onclick=function(){send()};
-  var hasApp=!!window.NovaApp,SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(hasApp||(SR&&window.isSecureContext))$('mic').hidden=false;
+  $('msg').addEventListener('keydown',function(e){if(e.key==='Enter')send()});
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(APP||(SR&&window.isSecureContext))$('mic').hidden=false;
   $('mic').onclick=function(){
-    if(hasApp){window.NovaApp.listen();return}
+    if(APP){APP.listen();return}
     var r=new SR();r.lang=navigator.language||'ru-RU';r.onresult=function(e){send(e.results[0][0].transcript)};r.start()};
   window.novaVoice=function(t){send(t)};
-  $('msg').addEventListener('keydown',function(e){if(e.key==='Enter')send()});
 
   /* ---------- кнопки ---------- */
   document.querySelectorAll('[data-a]').forEach(function(b){b.onclick=function(){
+    if(!online){noNet();return}
     if(b.dataset.confirm&&!confirm('Перевести компьютер в спящий режим?'))return;
     json('/api/action',{a:b.dataset.a}).then(function(j){if(j.reply)toast(j.reply)})}});
-  function toast(t){var d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--card);padding:10px 16px;border-radius:14px;z-index:9';document.body.appendChild(d);setTimeout(function(){d.remove()},1800)}
   function loadMacros(){json('/api/macros').then(function(j){
     var box=$('macros');if(!j.macros.length)return;box.textContent='';
     j.macros.forEach(function(n){var b=document.createElement('button');b.className='btn';b.textContent='▶ '+n;
-      b.onclick=function(){json('/api/cmd',{text:n,speak:false}).then(function(r){toast(r.reply||'Готово')})};box.appendChild(b)})})}
+      b.onclick=function(){json('/api/cmd',{text:n,speak:false}).then(function(r){toast(r.reply||'Готово')})};box.appendChild(b)})}).catch(function(){})}
 
   /* ---------- экран, тачпад, клавиатура ---------- */
   var lastUrl=null,loading=false;
   function shot(){
-    if(loading)return;loading=true;
-    api('/api/screen').then(function(r){return r.blob()}).then(function(b){
+    if(loading||!online)return;loading=true;
+    api('/api/screen?w='+$('quality').value).then(function(r){return r.blob()}).then(function(b){
       if(lastUrl)URL.revokeObjectURL(lastUrl);lastUrl=URL.createObjectURL(b);$('shot').src=lastUrl;loading=false}).catch(function(){loading=false});
   }
-  $('shotbtn').onclick=shot;
+  $('shotbtn').onclick=shot;$('quality').onchange=shot;
   $('shot').onclick=function(e){var r=this.getBoundingClientRect();json('/api/mouse',{fx:(e.clientX-r.left)/r.width,fy:(e.clientY-r.top)/r.height,click:'left'}).then(function(){setTimeout(shot,500)})};
   var pad=$('pad'),tp={x:0,y:0,n:0,moved:0,t:0,dx:0,dy:0,sc:0,busy:false};
   function avg(e,k){var s=0;for(var i=0;i<e.touches.length;i++)s+=e.touches[i][k];return s/e.touches.length}
@@ -1215,35 +1272,79 @@ label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:cent
   pad.addEventListener('touchmove',function(e){e.preventDefault();tp.n=Math.max(tp.n,e.touches.length);
     var x=avg(e,'clientX'),y=avg(e,'clientY'),dx=x-tp.x,dy=y-tp.y;tp.x=x;tp.y=y;tp.moved+=Math.abs(dx)+Math.abs(dy);
     if(e.touches.length>=2)tp.sc+=dy;else{tp.dx+=dx*2.2;tp.dy+=dy*2.2}},{passive:false});
-  pad.addEventListener('touchend',function(e){e.preventDefault();if(tp.moved<10&&Date.now()-tp.t<350)json('/api/mouse',{click:tp.n>=2?'right':'left'})},{passive:false});
+  pad.addEventListener('touchend',function(e){e.preventDefault();if(tp.moved<10&&Date.now()-tp.t<350)json('/api/mouse',{click:tp.n>=2?'right':'left'}).catch(function(){})},{passive:false});
   setInterval(function(){
-    if(tp.busy||(!tp.dx&&!tp.dy&&!tp.sc))return;
+    if(!online||tp.busy||(!tp.dx&&!tp.dy&&!tp.sc))return;
     var b={dx:Math.round(tp.dx),dy:Math.round(tp.dy),scroll:Math.round(tp.sc/6)};tp.dx=tp.dy=tp.sc=0;
     if(!b.dx&&!b.dy&&!b.scroll)return;tp.busy=true;json('/api/mouse',b).then(function(){tp.busy=false}).catch(function(){tp.busy=false});
   },40);
-  document.querySelectorAll('[data-m]').forEach(function(b){b.onclick=function(){json('/api/mouse',{click:b.dataset.m})}});
-  document.querySelectorAll('[data-k]').forEach(function(b){b.onclick=function(){json('/api/key',{key:b.dataset.k})}});
-  $('kbtn').onclick=function(){var t=$('kbd').value;if(!t)return;json('/api/key',{text:t}).then(function(){$('kbd').value=''})};
+  document.querySelectorAll('[data-m]').forEach(function(b){b.onclick=function(){json('/api/mouse',{click:b.dataset.m}).catch(noNet)}});
+  document.querySelectorAll('[data-k]').forEach(function(b){b.onclick=function(){json('/api/key',{key:b.dataset.k}).catch(noNet)}});
+  $('kbtn').onclick=function(){var t=$('kbd').value;if(!t)return;json('/api/key',{text:t}).then(function(){$('kbd').value=''}).catch(noNet)};
 
-  /* ---------- ПК ---------- */
+  /* ---------- вкладка «Ещё»: программы, процессы, файлы, буфер ---------- */
+  var allApps=[];
+  function loadApps(){json('/api/apps').then(function(j){allApps=j.apps||[];renderApps()}).catch(function(){loaded.apps=0})}
+  function renderApps(){
+    var q=$('appq').value.trim().toLowerCase(),box=$('apps');box.textContent='';
+    allApps.filter(function(a){return!q||a.indexOf(q)>=0}).slice(0,40).forEach(function(a){
+      var b=document.createElement('button');b.className='btn row2';b.textContent='▶ '+a;
+      b.onclick=function(){json('/api/cmd',{text:'открой '+a,speak:false}).then(function(r){toast(r.reply||'Запускаю')}).catch(noNet)};box.appendChild(b)});
+  }
+  $('appq').addEventListener('input',renderApps);
+  function addBtn(box,t,fn){var b=document.createElement('button');b.className='btn row2';b.textContent=t;b.onclick=fn;box.appendChild(b)}
+  $('procbtn').onclick=function(){
+    json('/api/procs').then(function(j){
+      var box=$('procs');box.textContent='';
+      if(j.pro_required){var p=document.createElement('p');p.className='note';p.textContent=j.reply;box.appendChild(p);return}
+      j.procs.forEach(function(p){addBtn(box,'✖ '+p.name+' · '+p.mb+' МБ'+(p.count>1?' ×'+p.count:''),function(){
+        if(!confirm('Закрыть '+p.name+'?'))return;
+        json('/api/kill',{name:p.name}).then(function(r){toast(r.reply||'Готово');$('procbtn').click()})})})}).catch(noNet);
+  };
+  function fmtSize(n){return n>1048576?(n/1048576).toFixed(1)+' МБ':n>1024?Math.round(n/1024)+' КБ':n+' Б'}
+  var fs={root:'',path:''};
+  function loadFiles(){
+    var q=fs.root===''?'/api/files':'/api/files?root='+fs.root+'&p='+encodeURIComponent(fs.path),box=$('files');
+    json(q).then(function(j){
+      box.textContent='';
+      if(j.pro_required||j.error){$('crumb').textContent=j.reply||j.error;return}
+      if(j.roots){$('crumb').textContent='Выбери папку';j.roots.forEach(function(n,i){addBtn(box,'📁 '+n,function(){fs.root=String(i);fs.path='';loadFiles()})});return}
+      $('crumb').textContent='/'+fs.path;
+      if(fs.path)addBtn(box,'⬆ Вверх',function(){fs.path=fs.path.split('/').slice(0,-1).join('/');loadFiles()});
+      addBtn(box,'🏠 К списку папок',function(){fs.root='';fs.path='';loadFiles()});
+      j.items.forEach(function(it){addBtn(box,(it.dir?'📁 ':'📄 ')+it.name+(it.dir?'':'  ·  '+fmtSize(it.size)),function(){
+        var p=fs.path?fs.path+'/'+it.name:it.name;
+        if(it.dir){fs.path=p;loadFiles()}else{location.href='/api/download?root='+fs.root+'&p='+encodeURIComponent(p)+'&t='+encodeURIComponent(tok)}})});
+    }).catch(noNet);
+  }
+  $('filebtn').onclick=function(){fs.root='';fs.path='';loadFiles()};
+  $('cget').onclick=function(){json('/api/clip_get').then(function(j){$('cview').value=j.text||'(пусто)'}).catch(noNet)};
+  $('ccopy').onclick=function(){var t=$('cview').value;if(!t)return;
+    if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(function(){toast('Скопировано')});
+    else{$('cview').select();try{document.execCommand('copy');toast('Скопировано')}catch(e){toast('Выдели и скопируй вручную')}}};
+
+  /* ---------- вкладка «ПК» ---------- */
   function loadStat(){json('/api/status').then(function(s){
-    $('title').textContent=s.name;$('state').textContent=s.state_text||'';$('dot').className='ok';
-    var h=[['Процессор',s.cpu+'%'],['Память',s.ram+'%'],['Диск свободно',s.disk_free+' ГБ'],['Батарея',s.battery==null?'нет':(s.battery+'%'+(s.charging?' ⚡':''))],['Версия Новы',s.version]];
-    var box=$('stat');box.textContent='';h.forEach(function(r){var d=document.createElement('div');d.textContent=r[0];var b=document.createElement('b');b.textContent=r[1];d.appendChild(b);box.appendChild(d)})
-  }).catch(function(){$('dot').className=''})}
-  $('clipbtn').onclick=function(){var t=$('clip').value;if(!t)return;json('/api/clip',{text:t}).then(function(){toast('Отправлено');$('clip').value=''})};
-  $('urlbtn').onclick=function(){var u=$('url').value.trim();if(!u)return;if(!/^https?:\/\//i.test(u))u='https://'+u;json('/api/open',{url:u}).then(function(j){toast(j.reply||'Открываю');$('url').value=''})};
-  $('logout').onclick=function(){if(confirm('Отключить этот телефон от Новы?'))logout()};
-  if(window.NovaApp){$('chg').hidden=false;$('chg').onclick=function(){window.NovaApp.changeServer()}}
+    $('title').textContent=s.name;$('state').textContent=s.state_text||'';
+    var h=[['Процессор',s.cpu+'%'],['Память',s.ram+'%'],['Диск свободно',s.disk_free+' ГБ'],['Батарея',s.battery==null?'нет':(s.battery+'%'+(s.charging?' ⚡':''))],['Версия Новы',s.version],['Pro',s.pro?'активен':'нет']];
+    var box=$('stat');box.textContent='';h.forEach(function(r){var d=document.createElement('div');d.textContent=r[0];var b=document.createElement('b');b.textContent=r[1];d.appendChild(b);box.appendChild(d)});
+    if(APP&&APP.setMac&&s.mac)APP.setMac(s.mac);
+  }).catch(function(){})}
+  var bt=null;$('bright').oninput=function(){var v=this.value;clearTimeout(bt);bt=setTimeout(function(){json('/api/cmd',{text:'яркость '+v,speak:false}).then(function(r){toast(r.reply||'Готово')}).catch(noNet)},400)};
+  $('clipbtn').onclick=function(){var t=$('clip').value;if(!t)return;json('/api/clip',{text:t}).then(function(){toast('Отправлено');$('clip').value=''}).catch(noNet)};
+  $('urlbtn').onclick=function(){var u=$('url').value.trim();if(!u)return;if(!/^https?:\/\//i.test(u))u='https://'+u;json('/api/open',{url:u}).then(function(j){toast(j.reply||'Открываю');$('url').value=''}).catch(noNet)};
   $('upbtn').onclick=function(){$('upfile').click()};
   $('upfile').onchange=function(){var f=this.files[0];if(!f)return;if(f.size>15*1024*1024){toast('Файл больше 15 МБ');return}
-    var rd=new FileReader();rd.onload=function(){json('/api/upload',{name:f.name,data:rd.result.split(',')[1]}).then(function(j){toast(j.reply||'Готово')})};rd.readAsDataURL(f);this.value=''};
+    var rd=new FileReader();rd.onload=function(){json('/api/upload',{name:f.name,data:rd.result.split(',')[1]}).then(function(j){toast(j.reply||'Готово')}).catch(noNet)};rd.readAsDataURL(f);this.value=''};
+  $('logout').onclick=function(){if(confirm('Отключить этот телефон от Новы?'))logout()};
+  if(APP){$('appbox').hidden=false;try{$('appver').textContent='Версия приложения: '+APP.appVersion()}catch(e){}
+    $('upd').onclick=function(){APP.checkUpdate()};$('chg').onclick=function(){APP.changeServer()}}
 
   /* ---------- старт ---------- */
   function start(){
     if(!tok){$('app').hidden=true;$('pair').hidden=false;var m=location.search.match(/pair=(\d{6})/);if(m){$('code').value=m[1];doPair()}return}
-    $('pair').hidden=true;$('app').hidden=false;loadStat();setInterval(loadStat,10000);
-    bubble('bot','Привет! Напиши команду или вопрос.')
+    $('pair').hidden=true;$('app').hidden=false;loadStat();ping();
+    if(!$('log').firstChild)bubble('bot','Привет! Напиши команду или вопрос.')
   }
   start();
 })();
@@ -1265,6 +1366,17 @@ def make_remote_server(app, port):
             self.send_header("Cache-Control", "no-store"); self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers(); self.wfile.write(body)
 
+        def _file(self, t):
+            if t is None or not t.is_file(): return self._send(404, {"error": "файл недоступен"})
+            size = t.stat().st_size
+            if size > 200 * 1024 * 1024: return self._send(413, {"error": "файл больше 200 МБ"})
+            ascii_name = t.name.encode("ascii", "replace").decode().replace('"', "_").replace("?", "_")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream"); self.send_header("Content-Length", str(size))
+            self.send_header("Content-Disposition", "attachment; filename=\"" + ascii_name + "\"; filename*=UTF-8''" + quote(t.name))
+            self.end_headers()
+            with open(t, "rb") as f: shutil.copyfileobj(f, self.wfile)
+
         def _local(self):
             try:
                 ip = ipaddress.ip_address(self.client_address[0].split("%")[0])
@@ -1274,7 +1386,11 @@ def make_remote_server(app, port):
 
         def _auth(self):
             h = self.headers.get("Authorization", "")
-            return app.remote_device(h[7:].strip()) if h.startswith("Bearer ") else None
+            if h.startswith("Bearer "): return app.remote_device(h[7:].strip())
+            if self.path.startswith("/api/download"):          # скачивание файла браузером: ключ в адресе
+                t = (parse_qs(urlparse(self.path).query).get("t") or [""])[0]
+                return app.remote_device(t) if t else None
+            return None
 
         def _body(self):
             n = int(self.headers.get("Content-Length") or 0)
@@ -1293,7 +1409,20 @@ def make_remote_server(app, port):
             try:
                 if path == "/api/status": return self._send(200, app.remote_status())
                 if path == "/api/macros": return self._send(200, {"macros": list(app.mem.d.get("macros", {}))})
-                if path == "/api/screen": return self._send(200, app.remote_screen(), "image/jpeg")
+                q = parse_qs(urlparse(self.path).query)
+                if path == "/api/screen": return self._send(200, app.remote_screen(max(400, min(1600, int((q.get("w") or ["900"])[0])))), "image/jpeg")
+                if path == "/api/ping": return self._send(200, {"ok": 1})
+                if path == "/api/apps": return self._send(200, {"apps": app.remote_apps()})
+                if path == "/api/clip_get": return self._send(200, {"text": app.remote_clip_get()})
+                if path in ("/api/procs", "/api/files", "/api/download") and not app.is_pro():
+                    return self._send(402, {"pro_required": True, "reply": PRO_TEXT})
+                if path == "/api/procs": return self._send(200, {"procs": app.remote_procs()})
+                if path == "/api/files":
+                    root = (q.get("root") or [""])[0]
+                    if root == "": return self._send(200, {"roots": [n for n, _ in app.fs_roots()]})
+                    data = app.fs_list(root, (q.get("p") or [""])[0])
+                    return self._send(200, data) if data is not None else self._send(404, {"error": "папка недоступна"})
+                if path == "/api/download": return self._file(app.fs_resolve((q.get("root") or ["0"])[0], (q.get("p") or [""])[0]))
             except Exception as ex:
                 log_err("remote-get", ex); return self._send(500, {"error": str(ex)[:200]})
             self._send(404, {"error": "нет такой страницы"})
@@ -1314,6 +1443,9 @@ def make_remote_server(app, port):
                 if path == "/api/clip": return self._send(200, {"reply": app.remote_clip(str(body.get("text", "")))})
                 if path == "/api/open": return self._send(200, {"reply": app.remote_open(str(body.get("url", "")))})
                 if path == "/api/upload": return self._send(200, {"reply": app.remote_upload(str(body.get("name", "")), str(body.get("data", "")))})
+                if path == "/api/kill":
+                    if not app.is_pro(): return self._send(402, {"pro_required": True, "reply": PRO_TEXT})
+                    return self._send(200, {"reply": app.remote_kill(str(body.get("name", "")))})
             except Exception as ex:
                 log_err("remote-post", ex); return self._send(500, {"error": str(ex)[:200]})
             self._send(404, {"error": "нет такой страницы"})
@@ -1327,7 +1459,8 @@ def make_remote_server(app, port):
 TG_API = "https://api.telegram.org"
 TG_MENU = [[("⏮", "a:prev"), ("⏯", "a:playpause"), ("⏭", "a:next")], [("🔉", "a:voldown"), ("🔇", "a:mute"), ("🔊", "a:volup")],
            [("🔒 Блок", "a:lock"), ("🖥 Свернуть всё", "a:showdesktop")], [("◀ Стол", "a:desk_prev"), ("▶ Стол", "a:desk_next")],
-           [("📸 Экран", "s:screen"), ("📊 Статус", "s:status")], [("💤 Сон", "s:sleep")]]
+           [("📸 Экран", "s:screen"), ("📊 Статус", "s:status")], [("📋 Буфер", "s:clip"), ("▶ Сценарии", "s:macros")],
+           [("📂 Файлы", "s:files"), ("⚙ Процессы", "s:proc")], [("💤 Сон", "s:sleep")]]
 
 
 def tg_kb(menu=None):
@@ -1337,6 +1470,109 @@ def tg_kb(menu=None):
 def tg_clean(ex):
     """Убирает токен бота из текста ошибки, чтобы он не попал в лог."""
     return re.sub(r"bot\d+:[A-Za-z0-9_-]+", "bot***", str(ex))
+
+
+from urllib.parse import parse_qs, urlparse
+
+LICENSE_PUBKEY = "838cf3144a35e71fd3dac512ebaa785fbec8900466ca5815fe8abd418701b792"          # публичный ключ автора (hex). Вписывается командой: python license_tool.py setpub nova.py
+BOOSTY_URL = "https://boosty.to/fundreamer365"          # ЗАМЕНИ на ссылку на свою страницу Boosty
+PRO_TEXT = "Это функция Pro. Оформи подписку на Boosty и вставь ключ в настройках Новы: " + BOOSTY_URL
+
+_ED_P = 2 ** 255 - 19
+_ED_Q = 2 ** 252 + 27742317777372353535851937790883648493
+_ED_D = -121665 * pow(121666, _ED_P - 2, _ED_P) % _ED_P
+_ED_I = pow(2, (_ED_P - 1) // 4, _ED_P)
+
+
+def _ed_inv(x): return pow(x, _ED_P - 2, _ED_P)
+
+
+def _ed_add(P, Q):
+    A, B = (P[1] - P[0]) * (Q[1] - Q[0]) % _ED_P, (P[1] + P[0]) * (Q[1] + Q[0]) % _ED_P
+    C, D = 2 * P[3] * Q[3] * _ED_D % _ED_P, 2 * P[2] * Q[2] % _ED_P
+    E, F, G, H = B - A, D - C, D + C, B + A
+    return (E * F % _ED_P, G * H % _ED_P, F * G % _ED_P, E * H % _ED_P)
+
+
+def _ed_mul(s, P):
+    Q = (0, 1, 1, 0)
+    while s > 0:
+        if s & 1: Q = _ed_add(Q, P)
+        P = _ed_add(P, P); s >>= 1
+    return Q
+
+
+def _ed_x(y, sign):
+    if y >= _ED_P: return None
+    x2 = (y * y - 1) * _ed_inv(_ED_D * y * y + 1)
+    if x2 == 0: return None if sign else 0
+    x = pow(x2, (_ED_P + 3) // 8, _ED_P)
+    if (x * x - x2) % _ED_P != 0: x = x * _ED_I % _ED_P
+    if (x * x - x2) % _ED_P != 0: return None
+    if (x & 1) != sign: x = _ED_P - x
+    return x
+
+
+def _ed_pt(s):
+    if len(s) != 32: return None
+    y = int.from_bytes(s, "little"); sign = y >> 255; y &= (1 << 255) - 1
+    x = _ed_x(y, sign)
+    return None if x is None else (x, y, 1, x * y % _ED_P)
+
+
+_ED_GY = 4 * _ed_inv(5) % _ED_P
+_ED_G = (_ed_x(_ED_GY, 0), _ED_GY, 1, _ed_x(_ED_GY, 0) * _ED_GY % _ED_P)
+
+
+def ed25519_verify(public, msg, sig):
+    """Проверка подписи Ed25519 (RFC 8032). Нужна, чтобы убедиться, что ключ Pro выпустил автор."""
+    if len(public) != 32 or len(sig) != 64: return False
+    A, R = _ed_pt(public), _ed_pt(sig[:32])
+    s = int.from_bytes(sig[32:], "little")
+    if A is None or R is None or s >= _ED_Q: return False
+    h = int.from_bytes(hashlib.sha512(sig[:32] + public + msg).digest(), "little") % _ED_Q
+    L, Rr = _ed_mul(s, _ED_G), _ed_add(R, _ed_mul(h, A))
+    return (L[0] * Rr[2] - Rr[0] * L[2]) % _ED_P == 0 and (L[1] * Rr[2] - Rr[1] * L[2]) % _ED_P == 0
+
+
+_LIC_CACHE = {}
+
+
+def license_check(key):
+    """(активен ли Pro, пояснение). Ключ подписан автором и содержит дату окончания."""
+    key = (key or "").strip()
+    if not key: return False, "Ключ не введён. Без Pro всё остальное в Нове работает."
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    hit = _LIC_CACHE.get(key)
+    if hit and hit[0] == day: return hit[1]
+    res = (False, "Ключ не читается.")
+    try:
+        parts = key.split(".")
+        if not LICENSE_PUBKEY: res = (False, "Pro пока не настроен автором.")
+        elif len(parts) != 3 or parts[0] != "NOVA1": res = (False, "Неверный формат ключа.")
+        else:
+            dec = lambda s: base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+            payload, sig = dec(parts[1]), dec(parts[2])
+            if not ed25519_verify(bytes.fromhex(LICENSE_PUBKEY), payload, sig): res = (False, "Ключ не прошёл проверку подписи.")
+            else:
+                d = json.loads(payload.decode("utf-8"))
+                if d.get("tier") != "pro": res = (False, "Это ключ другого уровня.")
+                elif day > str(d.get("exp", "")): res = (False, f"Срок ключа истёк {d.get('exp')}. Новый ключ в посте для подписчиков.")
+                else: res = (True, f"Pro активен до {d.get('exp')} · {d.get('name', '')}")
+    except Exception as ex:
+        log_err("license", ex)
+    _LIC_CACHE[key] = (day, res)
+    return res
+
+
+def my_mac():
+    """MAC-адрес этого компьютера (нужен приложению для включения ПК по сети, Wake-on-LAN)."""
+    try:
+        import uuid
+        n = uuid.getnode()
+        return ":".join(f"{(n >> s) & 0xff:02x}" for s in range(40, -1, -8))
+    except Exception:
+        return ""
 
 
 # ---------- память и настройки ----------
@@ -1736,7 +1972,7 @@ class App(QMainWindow):
         threading.Thread(target=self.hotkey_loop, daemon=True).start()
         self.remote_srv, self.remote_code, self._pair_fail = None, None, {}
         if c.get("remote_on"): QTimer.singleShot(1500, self.remote_start)
-        self.tg_gen, self.tg_code = 0, None
+        self.tg_gen, self.tg_code, self.tg_map, self.tg_seq = 0, None, {}, 0
         if c.get("tg_on"): QTimer.singleShot(2000, self.tg_start)
         retranslate(self)
 
@@ -1884,6 +2120,8 @@ class App(QMainWindow):
             cur["fails"] += 1
             if cur["fails"] >= 8: self.remote_code = None
             return 403, {"error": "Неверный код."}
+        if not self.is_pro() and len(self.mem.d.get("remote_devices", [])) >= 2:
+            return 402, {"error": "Без Pro можно подключить 2 телефона. Отзови лишний в настройках Новы или оформи подписку."}
         token = secrets.token_urlsafe(32)
         name = (name or "Телефон").strip()[:40] or "Телефон"
         with self.mem.lock:
@@ -1985,7 +2223,7 @@ class App(QMainWindow):
     def remote_status(self):
         vm = psutil.virtual_memory(); disk = psutil.disk_usage(os.path.abspath(os.sep)); bat = psutil.sensors_battery()
         return {"name": self.mem.cfg["name"], "version": VERSION, "state": self.state_, "state_text": tr({"idle": "ждёт", "waiting": "слушает", "listening": "слушает", "thinking": "думает", "speaking": "говорит"}.get(self.state_, "")),
-                "cpu": round(psutil.cpu_percent(interval=None)), "ram": round(vm.percent), "disk_free": round(disk.free / 1e9),
+                "mac": my_mac(), "pro": self.is_pro(), "cpu": round(psutil.cpu_percent(interval=None)), "ram": round(vm.percent), "disk_free": round(disk.free / 1e9),
                 "battery": round(bat.percent) if bat else None, "charging": bool(bat and bat.power_plugged)}
 
     def remote_screen(self, width=900):
@@ -2067,6 +2305,7 @@ class App(QMainWindow):
 
     def tg_loop(self, gen):
         offset, wait = 0, 2
+        if self.mem.cfg.get("tg_hello", True): self.tg_notify("🟢 Нова запущена на компьютере.")
         while gen == self.tg_gen:
             try:
                 data = self.tg_call("getUpdates", {"timeout": 25, "offset": offset, "allowed_updates": ["message", "callback_query"]}, timeout=40)
@@ -2135,9 +2374,23 @@ class App(QMainWindow):
             if low in ("/start", "/menu", "меню"): self.tg_send(chat, "Что сделать?", tg_kb()); return
             if low in ("/help", "помощь"):
                 self.tg_send(chat, "Пиши команды как Нове: «таймер на 10 минут», «открой дискорд», любой вопрос.\n/menu: кнопки\n/screen: скриншот\n/status: состояние ПК\n"
-                                   "«пришли файл отчёт»: файл с компьютера\nФото и файлы, которые ты пришлёшь, сохранятся на ПК.", tg_kb()); return
+                                   "«пришли файл отчёт»: файл с компьютера\n/files: просмотр папок (Pro)\n/proc: процессы (Pro)\n/macros: сценарии\n/clip и /copy текст: буфер обмена ПК\n""/bright 50: яркость\n/ping: проверка связи\nФото и файлы, которые ты пришлёшь, сохранятся на ПК.", tg_kb()); return
             if low in ("/screen", "экран", "скриншот", "покажи экран"): self.tg_screen(chat); return
             if low in ("/status", "статус"): self.tg_status(chat); return
+            if low in ("/files", "файлы"): self.tg_files(chat); return
+            if low in ("/proc", "/procs", "процессы"): self.tg_procs(chat); return
+            if low in ("/macros", "сценарии"): self.tg_macros(chat); return
+            if low in ("/clip", "буфер"): self.tg_action(chat, "s:clip"); return
+            if low.startswith("/copy"):
+                txt = text[5:].strip()
+                if not txt: self.tg_send(chat, "Напиши так: /copy текст, который положить в буфер ПК"); return
+                self.on_main(lambda: self.copy_text(txt[:5000])); self.tg_send(chat, "Скопировано в буфер обмена ПК."); return
+            if low in ("/ping", "пинг"):
+                self.tg_send(chat, f"🟢 Нова онлайн. Компьютер работает {(time.time() - psutil.boot_time()) / 3600:.1f} ч."); return
+            if mm := re.match(r"/bright(?:ness)?\s+(\d{1,3})$", low):
+                self.tg_send(chat, self.remote_cmd(f"яркость {mm[1]}", False)["reply"] or "Готово."); return
+            if low in ("/lock", "заблокируй"): self.tg_send(chat, self.remote_action("lock")); return
+            if low in ("/mute",): self.tg_send(chat, self.remote_action("mute")); return
             if mm := re.match(r"(?:пришли|отправь|скинь|send)\s+(?:мне\s+)?(?:файл|file)\s+(.+)$", text, re.I):
                 self.tg_send_file(chat, mm[1].strip().strip('"«»')); return
             if not text: return
@@ -2156,10 +2409,30 @@ class App(QMainWindow):
         elif data == "s:status": self.tg_status(chat)
         elif data == "s:sleep": self.tg_send(chat, "Точно перевести компьютер в сон?", tg_kb([[("Да, спать", "a:sleep"), ("Отмена", "s:cancel")]]))
         elif data == "s:cancel": self.tg_send(chat, "Отменено.")
+        elif data == "s:clip":
+            txt = (self.on_main(self.clip) or "").strip()[:3500]
+            self.tg_send(chat, ("📋 Буфер ПК:\n" + txt) if txt else "Буфер обмена пуст.")
+        elif data == "s:macros": self.tg_macros(chat)
+        elif data == "s:files": self.tg_files(chat)
+        elif data == "s:proc": self.tg_procs(chat)
+        elif kind == "f" and val.isdigit(): self.tg_file_cb(chat, int(val))
+        elif kind == "m" and val.isdigit():
+            ent = self.tg_map.get(int(val))
+            if ent:
+                res = self.remote_cmd(ent[1], False)
+                self.tg_send(chat, (res["reply"] or "Готово.") + ("\n\n" + res["details"].replace("**", "").replace("`", "") if res.get("details") else ""))
+        elif kind == "k" and val.isdigit():
+            ent = self.tg_map.get(int(val))
+            if ent: self.tg_send(chat, f"Закрыть {ent[1]}?", [[{"text": "Да, закрыть", "callback_data": f"K:{val}"}, {"text": "Отмена", "callback_data": "s:cancel"}]])
+        elif kind == "K" and val.isdigit():
+            ent = self.tg_map.get(int(val))
+            if not self.is_pro(): self.tg_send(chat, PRO_TEXT)
+            elif ent: self.tg_send(chat, self.remote_kill(ent[1]))
 
     def tg_screen(self, chat):
         self.tg_call("sendChatAction", {"chat_id": chat, "action": "upload_photo"})
-        self.tg_call("sendPhoto", {"chat_id": chat}, files={"photo": ("screen.jpg", self.remote_screen(1280), "image/jpeg")})
+        self.tg_call("sendPhoto", {"chat_id": chat, "reply_markup": json.dumps({"inline_keyboard": [[{"text": "🔄 Обновить", "callback_data": "s:screen"}]]})},
+                     files={"photo": ("screen.jpg", self.remote_screen(1280), "image/jpeg")})
 
     def tg_status(self, chat):
         s = self.remote_status()
@@ -2221,6 +2494,106 @@ class App(QMainWindow):
         w = QLabel("Бот отвечает только тебе. Команды и скриншоты проходят через серверы Telegram. Токен бота никому не показывай.")
         w.setWordWrap(True); w.setStyleSheet(f"color:{MUTE};"); lay.addWidget(w)
         retranslate(d); self._tg_dlg = d; d.show()
+
+    # ---------- Pro, файлы, процессы, программы ----------
+    def is_pro(self):
+        return license_check(self.mem.cfg.get("license", ""))[0]
+
+    def fs_roots(self):
+        return [("Рабочая папка Новы", Path(self.mem.cfg["work_dir"])), ("Рабочий стол", known_dir("Desktop")), ("Документы", known_dir("Documents")),
+                ("Загрузки", known_dir("Downloads")), ("Картинки", known_dir("Pictures"))]
+
+    def fs_resolve(self, root, rel):
+        """Безопасно превращает (номер папки, относительный путь) в путь внутри разрешённых папок. Иначе None."""
+        try: base = self.fs_roots()[int(root)][1].resolve()
+        except Exception: return None
+        try:
+            t = (base / (rel or "")).resolve(); t.relative_to(base)
+            return t
+        except Exception:
+            return None
+
+    def fs_list(self, root, rel):
+        t = self.fs_resolve(root, rel)
+        if t is None or not t.is_dir(): return None
+        items = []
+        try:
+            for e in sorted(t.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))[:300]:
+                try: items.append({"name": e.name, "dir": e.is_dir(), "size": 0 if e.is_dir() else e.stat().st_size})
+                except OSError: pass
+        except OSError:
+            return None
+        return {"path": rel or "", "items": items}
+
+    def remote_procs(self):
+        agg = {}
+        for p in psutil.process_iter(["name", "memory_info"]):
+            mi = p.info["memory_info"]; n = p.info["name"] or "?"
+            if mi: a = agg.setdefault(n, [0, 0]); a[0] += mi.rss; a[1] += 1
+        return [{"name": n, "mb": round(v[0] / 1e6), "count": v[1]} for n, v in sorted(agg.items(), key=lambda x: -x[1][0])[:20]]
+
+    def remote_kill(self, name):
+        if not self.mem.cfg["allow_power"]: return "Закрытие программ выключено в настройках Новы."
+        key = (name or "").lower().replace(".exe", "").strip()
+        if not key or key in {"explorer", "winlogon", "csrss", "system", "svchost", "lsass", "services", "dwm", "wininit", "smss", "nova", "python", "pythonw"}:
+            return "Этот процесс закрывать нельзя."
+        n = 0
+        for p in psutil.process_iter(["name"]):
+            if (p.info["name"] or "").lower().replace(".exe", "") == key and p.pid != os.getpid():
+                try: p.terminate(); n += 1
+                except Exception: pass
+        return f"Закрыла: {name} ({n})" if n else "Не вижу такой программы."
+
+    def remote_apps(self):
+        return sorted(self.apps)[:500]
+
+    def remote_clip_get(self):
+        return (self.on_main(self.clip) or "")[:5000]
+
+    # ---------- Telegram: дополнительные возможности ----------
+    def tg_id(self, root, rel):
+        if len(self.tg_map) > 800: self.tg_map.clear()
+        self.tg_seq += 1; self.tg_map[self.tg_seq] = (root, rel)
+        return self.tg_seq
+
+    def tg_files(self, chat, root=None, rel=""):
+        if not self.is_pro(): self.tg_send(chat, PRO_TEXT); return
+        if root is None:
+            kb = [[{"text": "📁 " + n, "callback_data": f"f:{self.tg_id(i, '')}"}] for i, (n, _) in enumerate(self.fs_roots())]
+            self.tg_send(chat, "Выбери папку:", kb); return
+        data = self.fs_list(root, rel)
+        if data is None: self.tg_send(chat, "Не получилось открыть папку."); return
+        kb = []
+        for e in data["items"][:30]:
+            r2 = (rel + "/" + e["name"]).strip("/")
+            kb.append([{"text": ("📁 " if e["dir"] else "📄 ") + e["name"][:40], "callback_data": f"f:{self.tg_id(root, r2)}"}])
+        if rel: kb.append([{"text": "⬆ Назад", "callback_data": f"f:{self.tg_id(root, rel.rpartition('/')[0])}"}])
+        kb.append([{"text": "🏠 К списку папок", "callback_data": "s:files"}])
+        self.tg_send(chat, f"📂 {self.fs_roots()[int(root)][0]}/{rel}" + (" (показаны первые 30)" if len(data["items"]) > 30 else ""), kb)
+
+    def tg_file_cb(self, chat, fid):
+        if not self.is_pro(): self.tg_send(chat, PRO_TEXT); return
+        ent = self.tg_map.get(fid)
+        if not ent: self.tg_send(chat, "Кнопка устарела, открой /files заново."); return
+        t = self.fs_resolve(*ent)
+        if t is None: self.tg_send(chat, "Этот путь недоступен."); return
+        if t.is_dir(): self.tg_files(chat, ent[0], ent[1]); return
+        if not t.is_file(): self.tg_send(chat, "Файл не найден."); return
+        if t.stat().st_size > 49 * 1024 * 1024: self.tg_send(chat, "Файл больше 50 МБ, Telegram не пропустит."); return
+        self.tg_call("sendChatAction", {"chat_id": chat, "action": "upload_document"})
+        with open(t, "rb") as f:
+            self.tg_call("sendDocument", {"chat_id": chat}, files={"document": (t.name, f)})
+
+    def tg_procs(self, chat):
+        if not self.is_pro(): self.tg_send(chat, PRO_TEXT); return
+        kb = [[{"text": f"✖ {p['name']} · {p['mb']} МБ" + (f" ×{p['count']}" if p["count"] > 1 else ""), "callback_data": f"k:{self.tg_id(0, p['name'])}"}]
+              for p in self.remote_procs()[:10]]
+        self.tg_send(chat, "Что занимает больше всего памяти (нажми, чтобы закрыть):", kb)
+
+    def tg_macros(self, chat):
+        names = list(self.mem.d.get("macros", {}))
+        if not names: self.tg_send(chat, "Сценариев пока нет. Создай голосом или текстом: «создай сценарий работа: открой дискорд, открой хром»."); return
+        self.tg_send(chat, "Какой сценарий запустить?", [[{"text": "▶ " + n, "callback_data": f"m:{self.tg_id(0, n)}"}] for n in names[:20]])
 
     # ---------- потокобезопасный UI ----------
     def ui(self, fn, *a): self.bridge.call.emit(lambda: fn(*a))
@@ -3849,8 +4222,22 @@ class App(QMainWindow):
         switch("Включить управление через Telegram-бота", "tg_on", VIO, lambda v: self.toggle_tg(bool(v)))
         entry("Токен бота (из @BotFather)", "tg_token")
         btn("Подключить Telegram (показать код)", self.show_tg_dialog)
+        switch("Писать мне в Telegram, когда Нова запускается", "tg_hello")
         note_t = QLabel("Бесплатно и без настройки роутера: Нова сама спрашивает у Telegram, нет ли команд. Бот отвечает только привязанному владельцу.")
         note_t.setWordWrap(True); note_t.setStyleSheet(f"color:{MUTE};"); col.addWidget(note_t)
+
+        sec("Pro (подписка на Boosty)")
+        ok_l, txt_l = license_check(c.get("license", ""))
+        st_l = QLabel(("✅ " if ok_l else "") + txt_l); st_l.setWordWrap(True); st_l.setStyleSheet(f"color:{CYAN if ok_l else MUTE};"); col.addWidget(st_l)
+        e_lic = entry("Ключ Pro (из поста для подписчиков)", "license")
+
+        def check_lic():
+            k = e_lic.text().strip(); self.cfg_set("license", k); r_ = license_check(k)
+            st_l.setText(("✅ " if r_[0] else "") + r_[1])
+        btn("Проверить ключ", check_lic)
+        btn("Оформить подписку на Boosty", lambda: webbrowser.open(BOOSTY_URL))
+        note_p = QLabel("Pro открывает файловый менеджер и менеджер процессов на телефоне и в Telegram, а также больше двух телефонов. Всё остальное в Нове бесплатно.")
+        note_p.setWordWrap(True); note_p.setStyleSheet(f"color:{MUTE};"); col.addWidget(note_p)
 
         sec("Данные")
         btn("Сохранить чат в файл…", self.save_chat)
