@@ -12,14 +12,24 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
@@ -31,6 +41,10 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -49,18 +63,36 @@ import java.util.Locale;
 
 /**
  * Приложение-пульт для Новы: оболочка вокруг страницы пульта, которую раздаёт Нова на компьютере.
- * Добавляет то, чего нет у браузера: свой значок, запоминание адреса, экран не гаснет, голосовой ввод,
- * включение ПК по сети (Wake-on-LAN), скачивание файлов и автообновление самого приложения.
+ * Умеет: помнить несколько компьютеров, работать при включённом VPN (привязывается к Wi-Fi), показывать понятную
+ * диагностику вместо пустого экрана, голосовой ввод, включение ПК по сети, скачивание файлов, автообновление.
  */
 public class MainActivity extends Activity {
     private static final int REQ_AUDIO = 1;
     private static final String RELEASES_API = "https://api.github.com/repos/fundreamer365/Nova/releases?per_page=30";
+    private static final String BG = "#0b0d1a";
 
+    private FrameLayout root;
+    private LinearLayout overlay;
+    private TextView overlayText;
     private WebView web;
     private SharedPreferences prefs;
     private SpeechRecognizer recognizer;
     private boolean pendingListen = false;
+    private boolean pageDone = false;
+    private boolean probing = false;
     private long updateId = -1;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    /** Если страница не открылась за 9 секунд, показываем понятную диагностику, а не пустой экран. */
+    private final Runnable watchdog = new Runnable() {
+        @Override
+        public void run() {
+            if (!pageDone) {
+                web.stopLoading();
+                showDiag();
+            }
+        }
+    };
 
     private final BroadcastReceiver onDownloaded = new BroadcastReceiver() {
         @Override
@@ -89,10 +121,17 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("nova", MODE_PRIVATE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().setStatusBarColor(Color.parseColor(BG));
+        getWindow().setNavigationBarColor(Color.parseColor("#151932"));
+
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor(BG));
 
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#0b0d1a"));
-        setContentView(web);
+        web.setBackgroundColor(Color.parseColor(BG));
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        buildOverlay();
+        setContentView(root);
 
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -102,9 +141,19 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageFinished(WebView view, String url) {
+                if (url != null && url.startsWith("http")) {
+                    pageDone = true;
+                    handler.removeCallbacks(watchdog);
+                    overlay.setVisibility(View.GONE);
+                }
+            }
+
+            @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
-                    view.loadDataWithBaseURL(null, errorPage(), "text/html", "utf-8", null);
+                    handler.removeCallbacks(watchdog);
+                    showDiag();
                 }
             }
         });
@@ -122,11 +171,12 @@ public class MainActivity extends Activity {
             registerReceiver(onDownloaded, filter);
         }
 
-        String server = prefs.getString("server", "");
-        if (server.isEmpty()) {
+        migrateServer();
+        if (prefs.getString("server", "").isEmpty()) {
+            overlay.setVisibility(View.GONE);
             askServer();
         } else {
-            web.loadUrl(server);
+            loadServer(true);
         }
 
         // Раз в 6 часов проверяем, не вышла ли новая версия приложения
@@ -135,6 +185,25 @@ public class MainActivity extends Activity {
             prefs.edit().putLong("lastCheck", now).apply();
             checkUpdate(false);
         }
+    }
+
+    // ---------------------------------------------------------------- оформление
+
+    private void buildOverlay() {
+        overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setGravity(Gravity.CENTER);
+        overlay.setBackgroundColor(Color.parseColor(BG));
+        overlay.setClickable(true);
+        ProgressBar bar = new ProgressBar(this);
+        overlayText = new TextView(this);
+        overlayText.setTextColor(Color.parseColor("#eceeff"));
+        overlayText.setTextSize(16);
+        overlayText.setGravity(Gravity.CENTER);
+        overlayText.setPadding(48, 36, 48, 0);
+        overlay.addView(bar);
+        overlay.addView(overlayText);
+        root.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private void toast(final String text) {
@@ -146,39 +215,188 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Страница, которая видна, когда связь с компьютером потеряна. Сама пробует подключиться каждые 6 секунд. */
-    private String errorPage() {
-        boolean hasMac = !prefs.getString("mac", "").isEmpty();
-        return "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
-                + "<body style='background:#0b0d1a;color:#eceeff;font-family:sans-serif;padding:24px'>"
-                + "<div style='background:#b3261e;border-radius:12px;padding:14px 16px;margin-bottom:18px'>⚠ Связь с компьютером потеряна</div>"
-                + "<p>Проверь, что компьютер включён, Нова запущена, пульт включён в её настройках, а телефон в той же сети Wi-Fi.</p>"
-                + "<p style='color:#8d94c6'>Я пробую подключиться снова каждые несколько секунд…</p>"
-                + "<button style='font-size:18px;padding:14px 22px;margin:6px 0' onclick='NovaApp.reload()'>Повторить сейчас</button><br>"
-                + (hasMac ? "<button style='font-size:18px;padding:14px 22px;margin:6px 0' onclick='NovaApp.wake()'>Включить компьютер</button><br>" : "")
-                + "<button style='font-size:18px;padding:14px 22px;margin:6px 0' onclick='NovaApp.changeServer()'>Сменить адрес</button>"
-                + "<script>setInterval(function(){NovaApp.reload()},6000)</script>"
-                + "</body></html>";
+    // ---------------------------------------------------------------- сеть и VPN
+
+    private boolean isLan(String host) {
+        if (host == null) return false;
+        return host.startsWith("192.168.") || host.startsWith("10.") || host.endsWith(".local") || host.equals("localhost")
+                || host.matches("172\\.(1[6-9]|2\\d|3[01])\\..*");
     }
 
-    /** Спрашивает адрес Новы на компьютере (его показывает окно «Показать код подключения»). */
+    private boolean vpnActive() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+            }
+        } catch (Exception e) {
+            // ничего: считаем, что VPN нет
+        }
+        return false;
+    }
+
+    /**
+     * Адреса вида 192.168.x.x лежат в домашней сети, а VPN обычно уводит весь трафик в туннель, и страница не открывается.
+     * Привязываем приложение к Wi-Fi, чтобы обращения к компьютеру шли мимо VPN.
+     */
+    private void bindToWifiIfLan(String url) {
+        if (Build.VERSION.SDK_INT < 23) return;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (!isLan(Uri.parse(url).getHost())) {
+                cm.bindProcessToNetwork(null);
+                return;
+            }
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    cm.bindProcessToNetwork(n);
+                    return;
+                }
+            }
+        } catch (Exception e) {
+            // не получилось привязаться: откроется как обычно
+        }
+    }
+
+    // ---------------------------------------------------------------- компьютеры
+
+    private JSONArray pcs() {
+        try {
+            return new JSONArray(prefs.getString("pcs", "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private void migrateServer() {
+        String server = prefs.getString("server", "");
+        if (!server.isEmpty() && pcs().length() == 0) {
+            addPc("Мой компьютер", server);
+        }
+    }
+
+    private void addPc(String name, String url) {
+        try {
+            JSONArray old = pcs();
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject o = old.getJSONObject(i);
+                if (!url.equals(o.optString("url"))) out.put(o);
+            }
+            JSONObject pc = new JSONObject();
+            pc.put("name", name);
+            pc.put("url", url);
+            out.put(pc);
+            prefs.edit().putString("pcs", out.toString()).putString("server", url).apply();
+        } catch (Exception e) {
+            prefs.edit().putString("server", url).apply();
+        }
+    }
+
+    private String currentName() {
+        String server = prefs.getString("server", "");
+        JSONArray a = pcs();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null && server.equals(o.optString("url"))) return o.optString("name", "компьютеру");
+        }
+        return "компьютеру";
+    }
+
+    private void loadServer(boolean showOverlay) {
+        String server = prefs.getString("server", "");
+        if (server.isEmpty()) {
+            askServer();
+            return;
+        }
+        pageDone = false;
+        bindToWifiIfLan(server);
+        if (showOverlay) {
+            overlayText.setText("Подключаюсь: " + currentName() + "…");
+            overlay.setVisibility(View.VISIBLE);
+        }
+        handler.removeCallbacks(watchdog);
+        web.loadUrl(server);
+        handler.postDelayed(watchdog, 9000);
+    }
+
+    /** Список сохранённых компьютеров: переключение, добавление, удаление текущего. */
+    private void showPcList() {
+        final JSONArray list = pcs();
+        final String[] items = new String[list.length() + 1];
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject o = list.optJSONObject(i);
+            String host = o == null ? "" : Uri.parse(o.optString("url")).getHost();
+            items[i] = (o == null ? "?" : o.optString("name")) + "  (" + host + ")";
+        }
+        items[list.length()] = "➕ Добавить компьютер";
+        new AlertDialog.Builder(this)
+                .setTitle("Мои компьютеры")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which == list.length()) {
+                            askServer();
+                            return;
+                        }
+                        JSONObject o = list.optJSONObject(which);
+                        if (o != null) {
+                            prefs.edit().putString("server", o.optString("url")).apply();
+                            loadServer(true);
+                        }
+                    }
+                })
+                .setNeutralButton("Удалить текущий", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        String server = prefs.getString("server", "");
+                        try {
+                            JSONArray out = new JSONArray();
+                            for (int i = 0; i < list.length(); i++) {
+                                JSONObject o = list.getJSONObject(i);
+                                if (!server.equals(o.optString("url"))) out.put(o);
+                            }
+                            SharedPreferences.Editor ed = prefs.edit().putString("pcs", out.toString());
+                            if (out.length() > 0) ed.putString("server", out.getJSONObject(0).optString("url")); else ed.remove("server");
+                            ed.apply();
+                        } catch (Exception e) {
+                            toast("Не получилось удалить");
+                        }
+                        if (prefs.getString("server", "").isEmpty()) askServer(); else loadServer(true);
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    /** Добавление компьютера: название и адрес (его показывает окно «Показать код подключения» в Нове). */
     private void askServer() {
+        final EditText name = new EditText(this);
+        name.setHint("Название, например «Домашний ПК»");
+        name.setSingleLine(true);
         final EditText input = new EditText(this);
         input.setHint("http://192.168.0.10:8765");
         input.setSingleLine(true);
-        String saved = prefs.getString("server", "");
-        input.setText(saved.isEmpty() ? "http://" : saved);
+        input.setText("http://");
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 16, 48, 0);
+        box.addView(name);
+        box.addView(input);
 
-        final boolean hasServer = !saved.isEmpty();
+        final boolean hasServer = !prefs.getString("server", "").isEmpty();
         new AlertDialog.Builder(this)
                 .setTitle("Адрес Новы на компьютере")
                 .setMessage("Возьми адрес в настройках Новы: «Показать код подключения». Телефон и компьютер должны быть в одной сети Wi-Fi.")
-                .setView(input)
+                .setView(box)
                 .setCancelable(false)
                 .setPositiveButton("Открыть", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         String url = input.getText().toString().trim();
+                        String title = name.getText().toString().trim();
                         if (url.isEmpty() || url.equals("http://")) {
                             Toast.makeText(MainActivity.this, "Введи адрес", Toast.LENGTH_SHORT).show();
                             askServer();
@@ -187,8 +405,8 @@ public class MainActivity extends Activity {
                         if (!url.startsWith("http://") && !url.startsWith("https://")) {
                             url = "http://" + url;
                         }
-                        prefs.edit().putString("server", url).apply();
-                        web.loadUrl(url);
+                        addPc(title.isEmpty() ? "Мой компьютер" : title, url);
+                        loadServer(true);
                     }
                 })
                 .setNegativeButton(hasServer ? "Отмена" : "Закрыть", new DialogInterface.OnClickListener() {
@@ -201,6 +419,75 @@ public class MainActivity extends Activity {
                 })
                 .show();
     }
+
+    // ---------------------------------------------------------------- диагностика вместо пустого экрана
+
+    private void showDiag() {
+        overlay.setVisibility(View.GONE);
+        web.loadDataWithBaseURL(null, diagPage(), "text/html", "utf-8", null);
+    }
+
+    private String diagPage() {
+        boolean vpn = vpnActive();
+        boolean hasMac = !prefs.getString("mac", "").isEmpty();
+        String btn = "style='font-size:17px;padding:14px 20px;margin:6px 6px 6px 0;border-radius:14px;border:0;background:#1f2547;color:#eceeff'";
+        StringBuilder sb = new StringBuilder();
+        sb.append("<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>");
+        sb.append("<body style='background:#0b0d1a;color:#eceeff;font-family:sans-serif;padding:20px'>");
+        sb.append("<div style='background:#b3261e;border-radius:14px;padding:14px 16px;margin-bottom:16px;font-size:17px'>⚠ Нет связи с компьютером «")
+                .append(currentName().replace("<", "")).append("»</div>");
+        if (vpn) {
+            sb.append("<div style='background:#4a3b12;border-radius:14px;padding:12px 14px;margin-bottom:14px'>");
+            sb.append("<b>Включён VPN.</b> Он часто уводит весь трафик в туннель, и домашний компьютер становится недоступен. ");
+            sb.append("Приложение уже пробует обойти VPN через Wi-Fi. Если не получается: выключи VPN или добавь в нём исключение для локальной сети ");
+            sb.append("(«Bypass LAN», «Исключить локальные адреса») либо для приложения «Нова».</div>");
+        }
+        sb.append("<p>Что проверить:</p><ol style='line-height:1.6'>");
+        sb.append("<li>Компьютер включён, Нова запущена, а в её настройках включён пульт.</li>");
+        sb.append("<li>Телефон подключён к тому же Wi-Fi, что и компьютер (не к мобильной сети и не к гостевой сети).</li>");
+        sb.append("<li>Windows не блокирует Нову: при первом запуске пульта нужно разрешить «Частные сети».</li></ol>");
+        sb.append("<p style='color:#8d94c6'>Я проверяю связь каждые несколько секунд и открою пульт сам, как только компьютер ответит.</p>");
+        sb.append("<button ").append(btn).append(" onclick='NovaApp.retry()'>Повторить сейчас</button>");
+        if (hasMac) sb.append("<button ").append(btn).append(" onclick='NovaApp.wake()'>Включить компьютер</button>");
+        if (vpn) sb.append("<button ").append(btn).append(" onclick='NovaApp.openVpnSettings()'>Настройки VPN</button>");
+        sb.append("<button ").append(btn).append(" onclick='NovaApp.changeServer()'>Мои компьютеры</button>");
+        sb.append("<script>setInterval(function(){NovaApp.probe()},5000)</script>");
+        sb.append("</body></html>");
+        return sb.toString();
+    }
+
+    /** Тихая проверка связи в фоне: когда компьютер ответит, открываем пульт. Пустой экран при этом не мигает. */
+    private void probe() {
+        if (probing) return;
+        probing = true;
+        final String server = prefs.getString("server", "");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = false;
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(server + (server.endsWith("/") ? "" : "/") + "manifest.json").openConnection();
+                    c.setConnectTimeout(3000);
+                    c.setReadTimeout(3000);
+                    ok = c.getResponseCode() == 200;
+                    c.disconnect();
+                } catch (Exception e) {
+                    ok = false;
+                }
+                probing = false;
+                if (ok) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            loadServer(true);
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    // ---------------------------------------------------------------- файлы, голос, Wake-on-LAN
 
     /** Скачивание файла, который выбрали на странице пульта. */
     private void downloadFile(String url, String name) {
@@ -318,6 +605,8 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    // ---------------------------------------------------------------- обновление приложения
+
     private String appVersion() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -433,6 +722,8 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------------------------------------------------------- мост для страницы пульта
+
     /** Методы, которые страница пульта вызывает через NovaApp.*. */
     private class Bridge {
         @JavascriptInterface
@@ -445,15 +736,56 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void changeServer() {
             runOnUiThread(new Runnable() {
-                @Override public void run() { askServer(); }
+                @Override public void run() { showPcList(); }
             });
         }
 
         @JavascriptInterface
         public void reload() {
             runOnUiThread(new Runnable() {
-                @Override public void run() { web.loadUrl(prefs.getString("server", "")); }
+                @Override public void run() { loadServer(true); }
             });
+        }
+
+        @JavascriptInterface
+        public void retry() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { loadServer(true); }
+            });
+        }
+
+        @JavascriptInterface
+        public void probe() {
+            MainActivity.this.probe();
+        }
+
+        @JavascriptInterface
+        public void openVpnSettings() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));
+                    } catch (Exception e) {
+                        toast("Не получилось открыть настройки VPN");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void vibrate(int ms) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (v == null) return;
+                if (Build.VERSION.SDK_INT >= 26) {
+                    v.vibrate(VibrationEffect.createOneShot(Math.max(1, Math.min(ms, 200)), VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    v.vibrate(Math.max(1, Math.min(ms, 200)));
+                }
+            } catch (Exception e) {
+                // вибрации нет: ничего страшного
+            }
         }
 
         @JavascriptInterface
@@ -495,6 +827,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacks(watchdog);
         try { unregisterReceiver(onDownloaded); } catch (Exception e) { }
         if (recognizer != null) {
             recognizer.destroy();
