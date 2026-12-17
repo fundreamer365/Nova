@@ -1,0 +1,10 @@
+{
+  "id": "nova.focus",
+  "name": "Фокус-сессия",
+  "version": "1.0.0",
+  "author": "fundreamer365",
+  "description": "Помодоро-таймер: «фокус 25», «стоп фокус», «сколько я сфокусировался». Ведёт статистику по дням.",
+  "requires": "",
+  "min_nova": "7.6.0",
+  "permissions": ["timers", "commands"]
+}

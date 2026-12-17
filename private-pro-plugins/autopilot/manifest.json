@@ -1,0 +1,10 @@
+{
+  "id": "nova.autopilot",
+  "name": "Автопилот",
+  "version": "1.0.0",
+  "author": "fundreamer365",
+  "description": "Запускает твои сценарии по расписанию: «каждый день в 9:00 запускай сценарий работа», «расписание».",
+  "requires": "pro",
+  "min_nova": "7.6.0",
+  "permissions": ["timers", "commands"]
+}
