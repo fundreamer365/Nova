@@ -1,0 +1,10 @@
+{
+  "id": "nova.clipboard",
+  "name": "История буфера обмена",
+  "version": "1.0.0",
+  "author": "fundreamer365",
+  "description": "Помнит последние 50 скопированных текстов: «история буфера», «вставь из буфера 3», «найди в буфере пароль». Хранит только в памяти.",
+  "requires": "pro",
+  "min_nova": "7.6.0",
+  "permissions": ["clipboard", "commands"]
+}
