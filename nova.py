@@ -2,7 +2,7 @@ import sys, os
 if sys.stdout is None: sys.stdout = open(os.devnull, "w")     # exe без консоли: print() не должен падать
 if sys.stderr is None: sys.stderr = open(os.devnull, "w")
 
-VERSION = "7.5.0"                      # ← именно эту строку читает самообновление; при выпуске правь её и тег релиза (v7.0.0)
+VERSION = "7.6.0"                      # ← именно эту строку читает самообновление; при выпуске правь её и тег релиза (v7.0.0)
 REPO = "fundreamer365/Nova"
 
 from difflib import SequenceMatcher
@@ -603,6 +603,12 @@ EN_EXACT = {
     "Не вижу, что сейчас играет: нужен открытый Spotify или вкладка YouTube.": "I can't tell what's playing: I need Spotify open or a YouTube tab.",
     "Мелкие улучшения и исправления": "Minor improvements and fixes",
     "Проверяю ИИ…": "Testing the AI…",
+    "Плагины": "Plugins", "Плагинов пока нет.": "No plugins yet.", "Инструкция для разработчиков плагинов": "Plugin developer guide",
+    "Автор": "Author", "Удалить": "Remove", "Плагин": "Plugin", "Плагин установлен": "Plugin installed", "Выбрать плагин": "Choose a plugin",
+    "✅ Официальный плагин": "✅ Official plugin", "⛔ Без подписи": "⛔ Unsigned", "⛔ Подпись не сходится": "⛔ Signature mismatch",
+    "проверен автором Новы": "verified by the author of Nova", "заявлено разработчиком, не проверено": "claimed by the developer, not verified",
+    "Заявленные права": "Declared permissions", "Работает": "Running", "Выключен": "Turned off",
+    "⬇ Перетащи сюда файл плагина (.novaplugin)\nили нажми, чтобы выбрать": "⬇ Drop a plugin file (.novaplugin) here\nor click to choose",
     "Pro (подписка на Boosty)": "Pro (Boosty subscription)", "Ключ Pro (из поста для подписчиков)": "Pro key (from the subscribers post)",
     "Проверить ключ": "Check the key", "Оформить подписку на Boosty": "Subscribe on Boosty",
     "Писать мне в Telegram, когда Нова запускается": "Message me on Telegram when Nova starts",
@@ -1035,76 +1041,96 @@ REMOTE_HTML = r"""<!doctype html>
 <style>
 :root{--bg:#0b0d1a;--panel:#151932;--card:#1f2547;--text:#eceeff;--mute:#8d94c6;--pink:#ff6b8b;--vio:#7c5cff;--cyan:#38e1e6;color-scheme:dark}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:16px}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:16px;overscroll-behavior:none}
+body{background:radial-gradient(900px 420px at 50% -120px,#1d2250 0,transparent 70%),var(--bg);min-height:100vh}
 [hidden]{display:none!important}
 #net{position:sticky;top:0;z-index:20;background:#b3261e;color:#fff;padding:10px 14px;text-align:center;font-size:14px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;padding-top:max(10px,env(safe-area-inset-top))}
 #net.ok{background:#1b8a4b}
 #net button{background:#fff;color:#7a1a14;border:0;border-radius:10px;padding:6px 12px;font-weight:600}
-header{display:flex;align-items:center;gap:10px;padding:12px 16px}
-header b{font-size:20px;flex:1}
-#dot{width:10px;height:10px;border-radius:50%;background:var(--mute)}
-#dot.ok{background:#4ade80}#dot.bad{background:#f87171}
-main{padding:0 12px 96px}
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--panel);padding-bottom:env(safe-area-inset-bottom);border-top:1px solid var(--card)}
-nav button{flex:1;background:none;border:0;color:var(--mute);padding:10px 0 8px;font:inherit;font-size:11px}
-nav button span{display:block;font-size:20px}
-nav button.on{color:var(--cyan)}
+header{display:flex;align-items:center;gap:12px;padding:14px 16px 8px;padding-top:max(14px,env(safe-area-inset-top))}
+.logo{width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0,var(--cyan) 28%,var(--vio) 62%,var(--pink) 100%);box-shadow:0 0 18px rgba(124,92,255,.55)}
+header .t{flex:1;line-height:1.15}header b{font-size:20px;display:block}header small{color:var(--mute);font-size:12px}
+.chip{font-size:12px;padding:5px 10px;border-radius:999px;background:var(--card);color:var(--mute);display:flex;align-items:center;gap:6px}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--mute);display:block}
+.chip.ok{color:#bff5d4}.chip.ok i{background:#4ade80;box-shadow:0 0 8px #4ade80}.chip.bad{color:#ffc9c4}.chip.bad i{background:#f87171}
+main{padding:0 12px 100px}
+section.pane{animation:fade .18s ease}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:rgba(21,25,50,.94);backdrop-filter:blur(10px);padding-bottom:env(safe-area-inset-bottom);border-top:1px solid var(--card);z-index:10}
+nav button{flex:1;background:none;border:0;color:var(--mute);padding:9px 0 7px;font:inherit;font-size:11px;position:relative}
+nav button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block;margin:0 auto 2px}
+nav button.on{color:var(--cyan)}nav button.on::before{content:"";position:absolute;top:0;left:30%;right:30%;height:3px;border-radius:0 0 4px 4px;background:var(--cyan)}
 button,input,textarea,select{font:inherit;color:var(--text)}
-.btn{background:var(--card);border:0;border-radius:14px;padding:14px 8px;min-height:52px}
-.btn:active{background:var(--vio)}
-.btn.main{background:var(--cyan);color:#07202a;font-weight:700}
+.btn{background:var(--card);border:0;border-radius:16px;padding:14px 8px;min-height:54px;transition:transform .08s,background .15s}
+.btn:active{background:var(--vio);transform:scale(.96)}
+.btn.main{background:linear-gradient(135deg,var(--cyan),#6ee7ee);color:#07202a;font-weight:700}
+.btn.big{min-height:72px;font-size:26px}
 body.offline .btn,body.offline #pad{opacity:.45}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.card{background:var(--panel);border-radius:20px;padding:12px 14px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0}
 input[type=text],input[type=search],textarea,select{width:100%;background:var(--panel);border:1px solid var(--card);border-radius:14px;padding:12px 14px}
+input:focus,textarea:focus{outline:2px solid var(--vio);outline-offset:0}
 textarea{min-height:80px;resize:vertical}
-h3{margin:18px 4px 8px;font-size:15px;color:var(--cyan)}
-.pro{font-size:11px;background:var(--vio);color:#fff;border-radius:8px;padding:1px 6px;margin-left:6px;vertical-align:middle}
-#log{display:flex;flex-direction:column;gap:8px;padding:8px 0;min-height:50vh}
-.msg{max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
-.me{align-self:flex-end;background:var(--vio)}.bot{align-self:flex-start;background:var(--panel)}
+h3{margin:18px 4px 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--cyan)}
+.pro{font-size:10px;background:var(--vio);color:#fff;border-radius:8px;padding:2px 7px;margin-left:8px;vertical-align:middle;letter-spacing:0}
+#log{display:flex;flex-direction:column;gap:8px;padding:8px 0;min-height:46vh}
+.msg{max-width:88%;padding:10px 14px 6px;border-radius:18px;white-space:pre-wrap;word-wrap:break-word;animation:fade .15s ease}
+.msg time{display:block;font-size:10px;opacity:.55;margin-top:3px;text-align:right}
+.me{align-self:flex-end;background:linear-gradient(135deg,var(--vio),#9a7dff);border-bottom-right-radius:6px}
+.bot{align-self:flex-start;background:var(--panel);border-bottom-left-radius:6px}
 .bot small{display:block;margin-top:6px;color:var(--mute)}
+.typing{display:flex;gap:5px;padding:14px}.typing i{width:8px;height:8px;border-radius:50%;background:var(--mute);animation:bl 1s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes bl{0%,60%,100%{opacity:.25;transform:none}30%{opacity:1;transform:translateY(-4px)}}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;background:var(--panel);border:1px solid var(--card);border-radius:999px;padding:8px 14px;font-size:14px}
+.chips button:active{background:var(--vio)}
 .row{display:flex;gap:8px;align-items:center}.row>input{flex:1}
-.row2{display:block;width:100%;text-align:left;margin:6px 0;padding:12px 14px}
+.row2{display:block;width:100%;text-align:left;margin:6px 0;padding:12px 14px;min-height:46px}
 .lst{display:flex;flex-direction:column}
 label.chk{color:var(--mute);font-size:14px;display:flex;gap:8px;align-items:center;margin:6px 4px}
-#pad{height:200px;background:var(--panel);border:2px dashed var(--card);border-radius:18px;display:flex;align-items:center;justify-content:center;color:var(--mute);touch-action:none;user-select:none;text-align:center;padding:10px}
-#shot{width:100%;border-radius:12px;background:var(--panel);min-height:90px;display:block}
+#pad{height:210px;background:var(--panel);border:2px dashed var(--card);border-radius:20px;display:flex;align-items:center;justify-content:center;color:var(--mute);touch-action:none;user-select:none;text-align:center;padding:10px}
+#shot{width:100%;border-radius:14px;background:var(--panel);min-height:90px;display:block}
 .stat{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.stat div{background:var(--panel);border-radius:14px;padding:12px}.stat b{display:block;font-size:22px}
+.stat div{background:var(--panel);border-radius:16px;padding:12px;color:var(--mute);font-size:13px}.stat b{display:block;font-size:22px;color:var(--text);margin-top:2px}
+.sk{height:62px;border-radius:16px;background:linear-gradient(90deg,var(--panel),var(--card),var(--panel));background-size:200% 100%;animation:sk 1.2s infinite}
+@keyframes sk{from{background-position:200% 0}to{background-position:-200% 0}}
 .err{color:var(--pink);min-height:1.4em}.note{color:var(--mute);font-size:14px;margin:6px 4px}
-input[type=range]{width:100%}
-#pair{max-width:420px;margin:0 auto;padding:40px 20px}#pair h1{margin:0 0 6px}
+input[type=range]{width:100%;accent-color:var(--cyan)}
+#pair{max-width:420px;margin:0 auto;padding:56px 20px}#pair h1{margin:14px 0 6px}
 </style></head><body>
 <div id="net" hidden><span id="nettxt"></span><button id="wake" hidden>Включить ПК</button></div>
 <div id="pair" hidden>
+  <div class="logo" style="width:64px;height:64px"></div>
   <h1>Нова</h1><p style="color:var(--mute)">Введи код, который показывает Нова на компьютере (настройки, «Показать код подключения»).</p>
   <input id="code" type="text" inputmode="numeric" maxlength="6" placeholder="Код из 6 цифр" autocomplete="off">
   <p class="err" id="perr"></p>
   <button class="btn main" id="pbtn" style="width:100%">Подключить</button>
 </div>
 <div id="app" hidden>
-  <header><b id="title">Нова</b><span id="state" style="color:var(--mute);font-size:13px"></span><i id="dot"></i></header>
+  <header><div class="logo"></div><div class="t"><b id="title">Нова</b><small id="state">пульт</small></div><span class="chip" id="chip"><i></i><span id="chiptxt">…</span></span></header>
   <main>
-    <section id="t-chat">
+    <section id="t-chat" class="pane">
       <div id="log"></div>
+      <div class="chips" id="quick"><button data-q="проверь компьютер">🖥 Статус ПК</button><button data-q="таймер на 10 минут">⏱ Таймер 10 мин</button><button data-q="который час">🕒 Время</button><button data-q="погода">⛅ Погода</button><button data-q="сделай скриншот">📸 Скриншот</button></div>
       <label class="chk"><input type="checkbox" id="speak"> озвучивать на компьютере</label>
       <div class="row"><input id="msg" type="text" placeholder="Команда или вопрос" autocomplete="off"><button class="btn" id="mic" hidden>🎤</button><button class="btn main" id="send">➤</button></div>
     </section>
-    <section id="t-ctl" hidden>
-      <h3>Музыка и звук</h3>
+    <section id="t-ctl" class="pane" hidden>
+      <h3>Музыка</h3>
       <div class="grid">
-        <button class="btn" data-a="prev">⏮<br>Назад</button><button class="btn" data-a="playpause">⏯<br>Пауза</button><button class="btn" data-a="next">⏭<br>Дальше</button>
-        <button class="btn" data-a="voldown">🔉<br>Тише</button><button class="btn" data-a="mute">🔇<br>Без звука</button><button class="btn" data-a="volup">🔊<br>Громче</button>
+        <button class="btn big" data-a="prev">⏮</button><button class="btn big main" data-a="playpause">⏯</button><button class="btn big" data-a="next">⏭</button>
+        <button class="btn" data-a="voldown">🔉 Тише</button><button class="btn" data-a="mute">🔇 Звук</button><button class="btn" data-a="volup">🔊 Громче</button>
       </div>
       <h3>Компьютер</h3>
       <div class="grid">
-        <button class="btn" data-a="lock">🔒<br>Блокировка</button><button class="btn" data-a="showdesktop">🖥<br>Свернуть всё</button><button class="btn" data-a="taskview">🗂<br>Обзор</button>
+        <button class="btn" data-a="lock">🔒<br>Блок</button><button class="btn" data-a="showdesktop">🖥<br>Свернуть всё</button><button class="btn" data-a="taskview">🗂<br>Обзор</button>
         <button class="btn" data-a="desk_prev">◀<br>Стол</button><button class="btn" data-a="sleep" data-confirm="1">💤<br>Сон</button><button class="btn" data-a="desk_next">▶<br>Стол</button>
       </div>
       <h3>Мои сценарии</h3>
       <div class="grid" id="macros"><span style="color:var(--mute);grid-column:1/-1">Сценариев пока нет. Создай голосом: «создай сценарий работа: открой дискорд, открой хром».</span></div>
     </section>
-    <section id="t-scr" hidden>
+    <section id="t-scr" class="pane" hidden>
       <div class="row" style="margin:8px 0"><button class="btn" id="shotbtn" style="flex:1">Обновить экран</button>
         <select id="quality" style="width:auto"><option value="600">Лёгкое</option><option value="900" selected>Среднее</option><option value="1400">Чёткое</option></select>
         <label class="chk" style="margin:0"><input type="checkbox" id="auto"> авто</label></div>
@@ -1120,7 +1146,9 @@ input[type=range]{width:100%}
         <button class="btn" data-k="left">←</button><button class="btn" data-k="up">↑</button><button class="btn" data-k="down">↓</button><button class="btn" data-k="right">→</button>
       </div>
     </section>
-    <section id="t-more" hidden>
+    <section id="t-more" class="pane" hidden>
+      <h3>Плагины</h3>
+      <div class="grid" id="plug"><span style="color:var(--mute);grid-column:1/-1">Загружаю…</span></div>
       <h3>Программы</h3>
       <input id="appq" type="search" placeholder="Найти программу" autocomplete="off">
       <div class="lst" id="apps"></div>
@@ -1133,14 +1161,14 @@ input[type=range]{width:100%}
       <div class="lst" id="files"></div>
       <h3>Буфер обмена ПК</h3>
       <button class="btn" id="cget" style="width:100%">Показать буфер ПК</button>
-      <textarea id="cview" readonly placeholder="Здесь появится текст из буфера компьютера"></textarea>
+      <textarea id="cview" readonly placeholder="Здесь появится текст из буфера компьютера" style="margin-top:8px"></textarea>
       <button class="btn" id="ccopy" style="width:100%;margin-top:8px">Скопировать на телефон</button>
     </section>
-    <section id="t-pc" hidden>
+    <section id="t-pc" class="pane" hidden>
       <h3>Состояние компьютера</h3>
-      <div class="stat" id="stat"></div>
+      <div class="stat" id="stat"><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
       <h3>Яркость экрана (ноутбуки)</h3>
-      <input type="range" id="bright" min="0" max="100" value="60">
+      <div class="card"><input type="range" id="bright" min="0" max="100" value="60"></div>
       <h3>В буфер обмена ПК</h3>
       <textarea id="clip" placeholder="Текст или ссылка"></textarea>
       <button class="btn main" id="clipbtn" style="width:100%;margin-top:8px">Отправить в буфер</button>
@@ -1152,15 +1180,18 @@ input[type=range]{width:100%}
         <h3>Приложение</h3>
         <p class="note" id="appver"></p>
         <button class="btn" id="upd" style="width:100%;margin-bottom:8px">Проверить обновление приложения</button>
-        <button class="btn" id="chg" style="width:100%;margin-bottom:8px">Сменить компьютер</button>
+        <button class="btn" id="chg" style="width:100%;margin-bottom:8px">Мои компьютеры</button>
       </div>
       <h3>Это устройство</h3>
       <button class="btn" id="logout" style="width:100%">Отключить этот телефон</button>
     </section>
   </main>
   <nav>
-    <button data-t="chat" class="on"><span>💬</span>Чат</button><button data-t="ctl"><span>🎛</span>Пульт</button><button data-t="scr"><span>🖱</span>Экран</button>
-    <button data-t="more"><span>🧰</span>Ещё</button><button data-t="pc"><span>💻</span>ПК</button>
+    <button data-t="chat" class="on"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/></svg>Чат</button>
+    <button data-t="ctl"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Пульт</button>
+    <button data-t="scr"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Экран</button>
+    <button data-t="more"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>Ещё</button>
+    <button data-t="pc"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>ПК</button>
   </nav>
 </div>
 <script>
@@ -1169,15 +1200,19 @@ input[type=range]{width:100%}
   var tok=null;try{tok=localStorage.getItem('nova_token')}catch(e){}
   var APP=window.NovaApp||null,online=true,failN=0,lostAt='',loaded={};
 
+  function buzz(n){try{if(APP&&APP.vibrate)APP.vibrate(n);else if(navigator.vibrate)navigator.vibrate(n)}catch(e){}}
+  document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('.btn,nav button,.chips button'))buzz(10)},true);
+
   /* ---------- связь с компьютером ---------- */
   function p2(n){return(n<10?'0':'')+n}
   function nowT(){var d=new Date();return p2(d.getHours())+':'+p2(d.getMinutes())}
+  function chip(cls,txt){$('chip').className='chip '+cls;$('chiptxt').textContent=txt}
   function setNet(ok){
     var n=$('net');
-    if(ok){failN=0;$('dot').className='ok';
+    if(ok){failN=0;chip('ok','Подключено');
       if(!online){online=true;document.body.classList.remove('offline');n.className='ok';n.hidden=false;$('wake').hidden=true;$('nettxt').textContent='✅ Связь восстановлена';setTimeout(function(){if(online)n.hidden=true},2500)}}
     else{failN++;
-      if(failN>=2&&online){online=false;lostAt=nowT();document.body.classList.add('offline');$('dot').className='bad';n.className='';n.hidden=false;
+      if(failN>=2&&online){online=false;lostAt=nowT();document.body.classList.add('offline');chip('bad','Нет связи');n.className='';n.hidden=false;
         $('nettxt').textContent='⚠ Связь с компьютером потеряна в '+lostAt+'. Пробую подключиться снова…';$('wake').hidden=!(APP&&APP.hasMac&&APP.hasMac())}}
   }
   function ping(){
@@ -1195,7 +1230,7 @@ input[type=range]{width:100%}
   function json(path,body){return api(path,body).then(function(r){return r.json()})}
   function logout(){try{localStorage.removeItem('nova_token')}catch(e){}tok=null;start()}
   function devName(){var m=navigator.userAgent.match(/Android[^;]*;\s*([^)]+)\)/);return m?m[1].trim():(/iPhone/.test(navigator.userAgent)?'iPhone':'Телефон')}
-  function toast(t){var d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--card);padding:10px 16px;border-radius:14px;z-index:30;max-width:90%;text-align:center';document.body.appendChild(d);setTimeout(function(){d.remove()},2200)}
+  function toast(t){var d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--card);padding:10px 16px;border-radius:14px;z-index:30;max-width:90%;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.4)';document.body.appendChild(d);setTimeout(function(){d.remove()},2200)}
   function noNet(){toast('Нет связи с компьютером')}
 
   /* ---------- подключение ---------- */
@@ -1216,9 +1251,9 @@ input[type=range]{width:100%}
   function tab(t){
     tabs.forEach(function(x){$('t-'+x).hidden=(x!==t)});
     document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.t===t)});
-    timers.forEach(clearInterval);timers=[];
+    timers.forEach(clearInterval);timers=[];window.scrollTo(0,0);
     if(t==='ctl')loadMacros();
-    if(t==='more'&&!loaded.apps){loaded.apps=1;loadApps()}
+    if(t==='more'){loadPlug();if(!loaded.apps){loaded.apps=1;loadApps()}}
     if(t==='pc'){loadStat();timers.push(setInterval(loadStat,4000))}
     if(t==='scr'){shot();timers.push(setInterval(function(){if($('auto').checked&&online)shot()},2000))}
   }
@@ -1226,20 +1261,23 @@ input[type=range]{width:100%}
 
   /* ---------- чат ---------- */
   function bubble(cls,text,small){
-    var d=document.createElement('div');d.className='msg '+cls;d.textContent=text;
+    var d=document.createElement('div');d.className='msg '+cls;d.appendChild(document.createTextNode(text));
     if(small){var s=document.createElement('small');s.textContent=small;d.appendChild(s)}
+    var t=document.createElement('time');t.textContent=nowT();d.appendChild(t);
     $('log').appendChild(d);window.scrollTo(0,document.body.scrollHeight);return d;
   }
+  function typing(){var d=document.createElement('div');d.className='msg bot typing';d.innerHTML='<i></i><i></i><i></i>';$('log').appendChild(d);window.scrollTo(0,document.body.scrollHeight);return d}
   function send(text){
     text=(text||$('msg').value).trim();if(!text)return;
     if(!online){noNet();return}
-    $('msg').value='';bubble('me',text);var w=bubble('bot','…');
+    $('msg').value='';bubble('me',text);var w=typing();
     json('/api/cmd',{text:text,speak:$('speak').checked}).then(function(j){
       w.remove();if(j.reply||j.details)bubble('bot',j.reply||'Готово',(j.details||'').replace(/\*\*/g,'').replace(/`/g,''));else bubble('bot','Готово')})
       .catch(function(){w.remove();bubble('bot','Нет связи с компьютером. Я пробую подключиться снова.')});
   }
   $('send').onclick=function(){send()};
   $('msg').addEventListener('keydown',function(e){if(e.key==='Enter')send()});
+  document.querySelectorAll('#quick button').forEach(function(b){b.onclick=function(){send(b.dataset.q)}});
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(APP||(SR&&window.isSecureContext))$('mic').hidden=false;
   $('mic').onclick=function(){
@@ -1272,7 +1310,7 @@ input[type=range]{width:100%}
   pad.addEventListener('touchmove',function(e){e.preventDefault();tp.n=Math.max(tp.n,e.touches.length);
     var x=avg(e,'clientX'),y=avg(e,'clientY'),dx=x-tp.x,dy=y-tp.y;tp.x=x;tp.y=y;tp.moved+=Math.abs(dx)+Math.abs(dy);
     if(e.touches.length>=2)tp.sc+=dy;else{tp.dx+=dx*2.2;tp.dy+=dy*2.2}},{passive:false});
-  pad.addEventListener('touchend',function(e){e.preventDefault();if(tp.moved<10&&Date.now()-tp.t<350)json('/api/mouse',{click:tp.n>=2?'right':'left'}).catch(function(){})},{passive:false});
+  pad.addEventListener('touchend',function(e){e.preventDefault();if(tp.moved<10&&Date.now()-tp.t<350){buzz(8);json('/api/mouse',{click:tp.n>=2?'right':'left'}).catch(function(){})}},{passive:false});
   setInterval(function(){
     if(!online||tp.busy||(!tp.dx&&!tp.dy&&!tp.sc))return;
     var b={dx:Math.round(tp.dx),dy:Math.round(tp.dy),scroll:Math.round(tp.sc/6)};tp.dx=tp.dy=tp.sc=0;
@@ -1282,7 +1320,12 @@ input[type=range]{width:100%}
   document.querySelectorAll('[data-k]').forEach(function(b){b.onclick=function(){json('/api/key',{key:b.dataset.k}).catch(noNet)}});
   $('kbtn').onclick=function(){var t=$('kbd').value;if(!t)return;json('/api/key',{text:t}).then(function(){$('kbd').value=''}).catch(noNet)};
 
-  /* ---------- вкладка «Ещё»: программы, процессы, файлы, буфер ---------- */
+  /* ---------- вкладка «Ещё»: плагины, программы, процессы, файлы, буфер ---------- */
+  function loadPlug(){json('/api/plugins').then(function(j){
+    var box=$('plug');box.textContent='';
+    if(!j.buttons.length){var p=document.createElement('span');p.style.cssText='color:var(--mute);grid-column:1/-1';p.textContent='Плагины не установлены или не добавили кнопок.';box.appendChild(p);return}
+    j.buttons.forEach(function(b){var el=document.createElement('button');el.className='btn';el.textContent=b.label;
+      el.onclick=function(){json('/api/cmd',{text:b.text,speak:false}).then(function(r){toast(r.reply||'Готово')}).catch(noNet)};box.appendChild(el)})}).catch(function(){})}
   var allApps=[];
   function loadApps(){json('/api/apps').then(function(j){allApps=j.apps||[];renderApps()}).catch(function(){loaded.apps=0})}
   function renderApps(){
@@ -1325,7 +1368,7 @@ input[type=range]{width:100%}
 
   /* ---------- вкладка «ПК» ---------- */
   function loadStat(){json('/api/status').then(function(s){
-    $('title').textContent=s.name;$('state').textContent=s.state_text||'';
+    $('title').textContent=s.name;$('state').textContent=s.state_text||'пульт';
     var h=[['Процессор',s.cpu+'%'],['Память',s.ram+'%'],['Диск свободно',s.disk_free+' ГБ'],['Батарея',s.battery==null?'нет':(s.battery+'%'+(s.charging?' ⚡':''))],['Версия Новы',s.version],['Pro',s.pro?'активен':'нет']];
     var box=$('stat');box.textContent='';h.forEach(function(r){var d=document.createElement('div');d.textContent=r[0];var b=document.createElement('b');b.textContent=r[1];d.appendChild(b);box.appendChild(d)});
     if(APP&&APP.setMac&&s.mac)APP.setMac(s.mac);
@@ -1344,11 +1387,12 @@ input[type=range]{width:100%}
   function start(){
     if(!tok){$('app').hidden=true;$('pair').hidden=false;var m=location.search.match(/pair=(\d{6})/);if(m){$('code').value=m[1];doPair()}return}
     $('pair').hidden=true;$('app').hidden=false;loadStat();ping();
-    if(!$('log').firstChild)bubble('bot','Привет! Напиши команду или вопрос.')
+    if(!$('log').firstChild)bubble('bot','Привет! Напиши команду или вопрос, или нажми на подсказку ниже.')
   }
   start();
 })();
-</script></body></html>"""
+</script></body></html>
+"""
 
 
 def make_remote_server(app, port):
@@ -1412,6 +1456,7 @@ def make_remote_server(app, port):
                 q = parse_qs(urlparse(self.path).query)
                 if path == "/api/screen": return self._send(200, app.remote_screen(max(400, min(1600, int((q.get("w") or ["900"])[0])))), "image/jpeg")
                 if path == "/api/ping": return self._send(200, {"ok": 1})
+                if path == "/api/plugins": return self._send(200, {"buttons": app.plugin_buttons()})
                 if path == "/api/apps": return self._send(200, {"apps": app.remote_apps()})
                 if path == "/api/clip_get": return self._send(200, {"text": app.remote_clip_get()})
                 if path in ("/api/procs", "/api/files", "/api/download") and not app.is_pro():
@@ -1573,6 +1618,173 @@ def my_mac():
         return ":".join(f"{(n >> s) & 0xff:02x}" for s in range(40, -1, -8))
     except Exception:
         return ""
+
+
+PLUGIN_DOCS_URL = "https://github.com/fundreamer365/Nova/blob/main/PLUGINS.md"
+PLUGINS_DIR = HOME / "plugins"
+_PL_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{2,40}$")
+_PL_VER = re.compile(r"^\d+(\.\d+){0,2}$")
+_PL_MAX = 2 * 1024 * 1024
+_PL_DEPTH = threading.local()
+
+
+def plugin_fp(pub_hex):
+    """Отпечаток открытого ключа: короткая запись, по которой можно узнать автора плагина."""
+    h = hashlib.sha256(bytes.fromhex(pub_hex)).hexdigest()[:16]
+    return "-".join(h[i:i + 4] for i in range(0, 16, 4))
+
+
+def plugin_trust(manifest_b, code_b, sig):
+    """Уровень доверия: official (подпись автора Новы), signed (чужая верная подпись), unsigned, broken (подделка)."""
+    if not sig: return "unsigned", ""
+    try:
+        pub = bytes.fromhex(str(sig["pubkey"]))
+        dec = lambda s: base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+        digest = hashlib.sha256(manifest_b + b"\0" + code_b).digest()
+        if not ed25519_verify(pub, digest, dec(str(sig["sig"]))): return "broken", ""
+        return ("official" if LICENSE_PUBKEY and pub.hex() == LICENSE_PUBKEY.lower() else "signed"), plugin_fp(pub.hex())
+    except Exception:
+        return "broken", ""
+
+
+def plugin_check_manifest(mf):
+    if not isinstance(mf, dict): raise ValueError("manifest.json должен быть объектом")
+    for k in ("id", "name", "version", "author", "description"):
+        if not isinstance(mf.get(k), str) or not mf[k].strip(): raise ValueError(f"в manifest.json нет поля «{k}»")
+    if not _PL_ID.match(mf["id"]): raise ValueError("неверный id плагина")
+    if not _PL_VER.match(mf["version"]): raise ValueError("неверная версия плагина")
+    if mf.get("requires", "") not in ("", "pro"): raise ValueError("неверное поле requires")
+    if len(mf["name"]) > 40 or len(mf["author"]) > 60 or len(mf["description"]) > 300:
+        raise ValueError("слишком длинное название, автор или описание")
+
+
+def plugin_inspect(data):
+    """Читает .novaplugin и проверяет его. Ничего не выполняет."""
+    if len(data) > _PL_MAX: raise ValueError("файл больше 2 МБ")
+    try: z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile: raise ValueError("это не файл плагина")
+    names = set(z.namelist())
+    if not {"manifest.json", "plugin.py"} <= names or names - {"manifest.json", "plugin.py", "signature.json", "README.md"}:
+        raise ValueError("внутри должны быть только manifest.json, plugin.py и (по желанию) signature.json, README.md")
+
+    def rd(n):
+        with z.open(n) as f: b = f.read(_PL_MAX + 1)
+        if len(b) > _PL_MAX: raise ValueError("файл внутри плагина слишком большой")
+        return b
+    manifest_b, code_b = rd("manifest.json"), rd("plugin.py")
+    try: mf = json.loads(manifest_b.decode("utf-8"))
+    except Exception: raise ValueError("manifest.json не читается")
+    plugin_check_manifest(mf)
+    try: compile(code_b, "plugin.py", "exec")
+    except SyntaxError as ex: raise ValueError(f"в plugin.py ошибка: {ex.msg} (строка {ex.lineno})")
+    sig = None
+    if "signature.json" in names:
+        try: sig = json.loads(rd("signature.json").decode("utf-8"))
+        except Exception: sig = {"pubkey": "", "sig": ""}      # нечитаемая подпись считается подделкой
+    trust, fp = plugin_trust(manifest_b, code_b, sig)
+    return {"mf": mf, "manifest_b": manifest_b, "code_b": code_b, "sig": sig, "trust": trust, "fp": fp}
+
+
+class _PlugTask:
+    def __init__(self, stop): self._stop = stop
+    def cancel(self): self._stop.set()
+
+
+class PluginAPI:
+    """Всё, что Нова даёт плагину. Остальное плагин делает обычным Python (см. PLUGINS.md)."""
+    def __init__(self, app, pid, trust):
+        self._app, self.id, self.trust, self.version = app, pid, trust, VERSION
+        self._cmds, self._buttons, self._stops = [], [], []
+
+    @property
+    def cfg(self): return self._app.mem.d.setdefault("plugins_cfg", {}).setdefault(self.id, {})
+
+    def save(self): self._app.mem.save()
+
+    def command(self, pattern, handler): self._cmds.append((re.compile(pattern, re.I), handler))
+
+    def button(self, label, text): self._buttons.append({"label": str(label)[:30], "text": str(text)[:200]})
+
+    def log(self, text): log_err("plugin:" + self.id, RuntimeError(str(text)))
+
+    def notify(self, text): self._app.ui(self._app.put, f"🔌 {text}\n\n", "time")
+
+    def say(self, text): threading.Thread(target=self._app.notify, args=(str(text),), daemon=True).start()
+
+    def tg(self, text): self._app.tg_notify(str(text))
+
+    def ai(self, prompt, system=""):
+        msgs = ([{"role": "system", "content": str(system)[:2000]}] if system else []) + [{"role": "user", "content": str(prompt)[:6000]}]
+        try: return self._app.post_ai(msgs).json()["choices"][0]["message"]["content"].strip()
+        except Exception as ex:
+            log_err("plugin-ai:" + self.id, ex); return ""
+
+    def run(self, text):
+        d = getattr(_PL_DEPTH, "n", 0)
+        if d >= 2: return ""
+        _PL_DEPTH.n = d + 1
+        try: res = self._app.route(str(text))
+        finally: _PL_DEPTH.n = d
+        if isinstance(res, tuple): return str(res[0]) + (("\n" + str(res[1])) if res[1] else "")
+        return str(res or "")
+
+    def macros(self): return list(self._app.mem.d.get("macros", {}))
+
+    def is_pro(self): return self._app.is_pro()
+
+    def clipboard_get(self): return self._app.on_main(self._app.clip) or ""
+
+    def clipboard_set(self, text): self._app.on_main(lambda: self._app.copy_text(str(text)[:20000]))
+
+    def _safe(self, fn):
+        try: fn()
+        except Exception as ex: log_err("plugin:" + self.id, ex)
+
+    def after(self, seconds, fn):
+        stop = threading.Event(); self._stops.append(stop)
+
+        def go():
+            if not stop.wait(float(seconds)): self._safe(fn)
+        threading.Thread(target=go, daemon=True).start()
+        return _PlugTask(stop)
+
+    def every(self, seconds, fn):
+        stop = threading.Event(); self._stops.append(stop)
+
+        def go():
+            while not stop.wait(max(0.5, float(seconds))): self._safe(fn)
+        threading.Thread(target=go, daemon=True).start()
+        return _PlugTask(stop)
+
+    def open_url(self, url):
+        if re.match(r"https?://\S+$", str(url)): webbrowser.open(str(url))
+
+    def _stop_all(self):
+        for s in self._stops: s.set()
+
+
+class PluginDrop(QLabel):
+    """Область, на которую перетаскивают файл плагина (.novaplugin)."""
+    def __init__(self, on_files, on_click):
+        super().__init__(tr("⬇ Перетащи сюда файл плагина (.novaplugin)\nили нажми, чтобы выбрать"))
+        self.on_files, self.on_click = on_files, on_click
+        self.setAcceptDrops(True); self.setAlignment(Qt.AlignmentFlag.AlignCenter); self.setMinimumHeight(86)
+        self.setCursor(Qt.CursorShape.PointingHandCursor); self._style(False)
+
+    def _style(self, hot):
+        self.setStyleSheet(f"border:2px dashed {CYAN if hot else VIO};border-radius:16px;color:{TEXT if hot else MUTE};background:{PANEL};padding:12px;")
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls(): e.acceptProposedAction(); self._style(True)
+
+    def dragLeaveEvent(self, e): self._style(False)
+
+    def dropEvent(self, e):
+        self._style(False)
+        fs = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        if fs: self.on_files(fs)
+
+    def mousePressEvent(self, e): self.on_click()
 
 
 # ---------- память и настройки ----------
@@ -1973,6 +2185,8 @@ class App(QMainWindow):
         self.remote_srv, self.remote_code, self._pair_fail = None, None, {}
         if c.get("remote_on"): QTimer.singleShot(1500, self.remote_start)
         self.tg_gen, self.tg_code, self.tg_map, self.tg_seq = 0, None, {}, 0
+        self.plugins, self.plugin_err = {}, {}
+        QTimer.singleShot(2500, self.plugin_load_all)
         if c.get("tg_on"): QTimer.singleShot(2000, self.tg_start)
         retranslate(self)
 
@@ -2380,6 +2594,7 @@ class App(QMainWindow):
             if low in ("/files", "файлы"): self.tg_files(chat); return
             if low in ("/proc", "/procs", "процессы"): self.tg_procs(chat); return
             if low in ("/macros", "сценарии"): self.tg_macros(chat); return
+            if low in ("/plugins", "плагины"): self.tg_plugins(chat); return
             if low in ("/clip", "буфер"): self.tg_action(chat, "s:clip"); return
             if low.startswith("/copy"):
                 txt = text[5:].strip()
@@ -2413,6 +2628,11 @@ class App(QMainWindow):
             txt = (self.on_main(self.clip) or "").strip()[:3500]
             self.tg_send(chat, ("📋 Буфер ПК:\n" + txt) if txt else "Буфер обмена пуст.")
         elif data == "s:macros": self.tg_macros(chat)
+        elif kind == "p" and val.isdigit():
+            ent = self.tg_map.get(int(val))
+            if ent:
+                res = self.remote_cmd(ent[1], False)
+                self.tg_send(chat, (res["reply"] or "Готово.") + ("\n\n" + res["details"].replace("**", "").replace("`", "") if res.get("details") else ""))
         elif data == "s:files": self.tg_files(chat)
         elif data == "s:proc": self.tg_procs(chat)
         elif kind == "f" and val.isdigit(): self.tg_file_cb(chat, int(val))
@@ -2595,6 +2815,165 @@ class App(QMainWindow):
         if not names: self.tg_send(chat, "Сценариев пока нет. Создай голосом или текстом: «создай сценарий работа: открой дискорд, открой хром»."); return
         self.tg_send(chat, "Какой сценарий запустить?", [[{"text": "▶ " + n, "callback_data": f"m:{self.tg_id(0, n)}"}] for n in names[:20]])
 
+    # ---------- плагины ----------
+    def plugin_dir(self, pid): return PLUGINS_DIR / pid
+
+    def plugin_on_map(self): return self.mem.d.setdefault("plugins_on", {})
+
+    def plugin_read(self, pid):
+        d = self.plugin_dir(pid)
+        manifest_b, code_b = (d / "manifest.json").read_bytes(), (d / "plugin.py").read_bytes()
+        mf = json.loads(manifest_b.decode("utf-8"))
+        sig = json.loads((d / "signature.json").read_text("utf-8")) if (d / "signature.json").exists() else None
+        trust, fp = plugin_trust(manifest_b, code_b, sig)
+        return mf, code_b, trust, fp
+
+    def plugin_list(self):
+        out = []
+        if not PLUGINS_DIR.exists(): return out
+        for d in sorted(PLUGINS_DIR.iterdir()):
+            if not (d / "manifest.json").exists(): continue
+            try: mf, code_b, trust, fp = self.plugin_read(d.name); plugin_check_manifest(mf)
+            except Exception as ex:
+                log_err("plugin-read", ex); continue
+            pid = mf["id"]; en = bool(self.plugin_on_map().get(pid, False))
+            locked = trust == "official" and mf.get("requires") == "pro" and not self.is_pro()
+            state = "off" if not en else "broken" if trust == "broken" else "locked" if locked else "ok" if pid in self.plugins else "error"
+            out.append({"id": pid, "name": mf["name"], "version": mf["version"], "author": mf["author"], "description": mf["description"],
+                        "trust": trust, "fp": fp, "requires": mf.get("requires", ""), "permissions": mf.get("permissions", []) if isinstance(mf.get("permissions", []), list) else [],
+                        "enabled": en, "state": state, "error": self.plugin_err.get(pid, "")})
+        return out
+
+    def plugin_unload(self, pid):
+        st = self.plugins.pop(pid, None)
+        if st: st["api"]._stop_all()
+
+    def plugin_load(self, pid):
+        self.plugin_unload(pid); self.plugin_err.pop(pid, None)
+        api = None
+        try:
+            mf, code_b, trust, fp = self.plugin_read(pid)
+            if trust == "broken": raise RuntimeError("файлы плагина изменены после установки: подпись не сходится")
+            if vtuple(mf.get("min_nova", "0")) > vtuple(VERSION): raise RuntimeError(f"нужна Нова {mf['min_nova']} или новее")
+            if trust == "official" and mf.get("requires") == "pro" and not self.is_pro(): return      # ждёт активный Pro
+            api = PluginAPI(self, pid, trust)
+            path = str(self.plugin_dir(pid) / "plugin.py")
+            ns = {"__name__": "nova_plugin_" + re.sub(r"\W", "_", pid), "__file__": path}
+            exec(compile(code_b, path, "exec"), ns)
+            if not callable(ns.get("register")): raise RuntimeError("в plugin.py нет функции register(api)")
+            ns["register"](api)
+            self.plugins[pid] = {"api": api, "name": mf["name"]}
+        except Exception as ex:
+            self.plugin_err[pid] = str(ex)[:300]; log_err("plugin-load:" + pid, ex)
+            if api: api._stop_all()
+
+    def plugin_load_all(self):
+        for r in self.plugin_list():
+            if r["enabled"] and r["id"] not in self.plugins and r["state"] != "broken": self.plugin_load(r["id"])
+
+    def plugin_install(self, path):
+        """Ставит плагин из файла (или из байтов). Ничего не спрашивает: окна показывает plugin_install_ui."""
+        data = bytes(path) if isinstance(path, (bytes, bytearray)) else Path(path).read_bytes()
+        info = plugin_inspect(data); mf, trust = info["mf"], info["trust"]
+        if trust == "broken": raise ValueError("подпись не сходится: файл изменён или подделан")
+        pid = mf["id"]
+        if pid.startswith("nova.") and trust != "official": raise ValueError("код «nova.…» зарезервирован за официальными плагинами")
+        d = self.plugin_dir(pid)
+        if (d / "manifest.json").exists():
+            try: old = self.plugin_read(pid); old_ver, old_trust, old_fp = old[0]["version"], old[2], old[3]
+            except Exception: old_ver, old_trust, old_fp = "0", "unsigned", ""
+            if old_trust == "official" and trust != "official": raise ValueError("этот плагин уже установлен как официальный, сторонний файл его не заменит")
+            if old_trust == "signed" and (trust != "signed" or info["fp"] != old_fp): raise ValueError("плагин уже установлен с другой подписью, сначала удали его")
+            if vtuple(mf["version"]) < vtuple(old_ver): raise ValueError(f"уже установлена более новая версия ({old_ver})")
+        self.plugin_unload(pid)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "manifest.json").write_bytes(info["manifest_b"]); (d / "plugin.py").write_bytes(info["code_b"])
+        if info["sig"]: (d / "signature.json").write_text(json.dumps(info["sig"]), "utf-8")
+        else: (d / "signature.json").unlink(missing_ok=True)
+        if trust == "official": self.plugin_on_map()[pid] = True
+        else: self.plugin_on_map().setdefault(pid, False)
+        self.mem.save()
+        if self.plugin_on_map().get(pid): self.plugin_load(pid)
+        return {"id": pid, "name": mf["name"], "version": mf["version"], "trust": trust, "fp": info["fp"], "author": mf["author"],
+                "requires": mf.get("requires", ""), "enabled": bool(self.plugin_on_map().get(pid))}
+
+    def plugin_remove(self, pid):
+        self.plugin_unload(pid)
+        shutil.rmtree(self.plugin_dir(pid), ignore_errors=True)
+        self.plugin_on_map().pop(pid, None); self.plugin_err.pop(pid, None); self.mem.save()
+
+    def plugin_toggle(self, pid, on):
+        if on:
+            try: mf, _, trust, fp = self.plugin_read(pid)
+            except Exception: return
+            if trust == "broken": self.flash("Файлы плагина изменены, включить его нельзя", 4000); return
+            if trust != "official":
+                who = f"подписан ключом {fp}" if trust == "signed" else "БЕЗ ПОДПИСИ"
+                txt = (f"Включить сторонний плагин «{mf['name']}»?\nАвтор (по словам разработчика): {mf['author']}\nПодпись: {who}\n\n"
+                       "Плагин выполняется внутри Новы с твоими правами: он может читать файлы, ходить в сеть и управлять компьютером. "
+                       "Включай, только если доверяешь автору.")
+                if QMessageBox.question(self, tr("Подтверждение"), tr(txt)) != QMessageBox.StandardButton.Yes: return
+        self.plugin_on_map()[pid] = bool(on); self.mem.save()
+        if on: self.plugin_load(pid)
+        else: self.plugin_unload(pid)
+
+    def plugin_pick(self):
+        ps, _ = QFileDialog.getOpenFileNames(self, tr("Выбрать плагин"), "", "Плагины Новы (*.novaplugin)")
+        if ps: self.plugin_install_ui(ps)
+
+    def plugin_install_ui(self, paths):
+        for p in paths:
+            try: r = self.plugin_install(p)
+            except Exception as ex:
+                QMessageBox.warning(self, tr("Плагин"), f"{Path(str(p)).name}: {ex}"); continue
+            badge = {"official": "✅ Официальный плагин", "signed": f"⚠ Сторонний плагин, подписан ключом {r['fp']}", "unsigned": "⛔ Плагин без подписи"}[r["trust"]]
+            if r["trust"] != "official": extra = "\n\nПлагин установлен, но ВЫКЛЮЧЕН. Включай его переключателем, только если доверяешь автору."
+            elif r["requires"] == "pro" and not self.is_pro(): extra = "\n\nЭтому плагину нужен активный Pro: введи ключ в настройках, и он заработает."
+            else: extra = ""
+            QMessageBox.information(self, tr("Плагин установлен"), tr(f"«{r['name']}» {r['version']}\nАвтор: {r['author']}\n{badge}{extra}"))
+
+    def plugin_row(self, r, refill):
+        f = QFrame(); f.setStyleSheet(f"QFrame{{background:{PANEL};border-radius:14px;}}")
+        v = QVBoxLayout(f); v.setContentsMargins(14, 10, 14, 10); v.setSpacing(4)
+        top = QHBoxLayout()
+        title = QLabel(f"<b>{htmllib.escape(r['name'])}</b> <span style='color:{MUTE}'>v{htmllib.escape(r['version'])}</span>"); top.addWidget(title, 1)
+        sw = Toggle(CYAN); sw.setChecked(r["enabled"])
+        sw.toggled.connect(lambda on, pid=r["id"]: (self.plugin_toggle(pid, on), refill())); top.addWidget(sw)
+        v.addLayout(top)
+        col_, txt_ = {"official": (CYAN, "✅ Официальный плагин"), "signed": ("#ffb454", f"⚠ Сторонний, подписан ключом {r['fp']}"),
+                      "unsigned": (PINK, "⛔ Без подписи"), "broken": (PINK, "⛔ Подпись не сходится")}[r["trust"]]
+        v.addWidget(QLabel(f"<span style='color:{col_}'>{htmllib.escape(tr(txt_))}</span>"))
+        who = tr("проверен автором Новы") if r["trust"] == "official" else tr("заявлено разработчиком, не проверено")
+        a = QLabel(htmllib.escape(f"{tr('Автор')}: {r['author']} ({who})")); a.setStyleSheet(f"color:{MUTE};"); v.addWidget(a)
+        d = QLabel(htmllib.escape(r["description"])); d.setWordWrap(True); v.addWidget(d)
+        if r["permissions"]:
+            pm = QLabel(htmllib.escape(tr("Заявленные права") + ": " + ", ".join(str(x) for x in r["permissions"][:8]))); pm.setStyleSheet(f"color:{MUTE};font-size:11px;"); v.addWidget(pm)
+        status = {"locked": "🔒 Нужен Pro: введи ключ ниже", "error": "Ошибка: " + r["error"], "ok": "Работает", "off": "Выключен", "broken": "Файлы изменены, плагин отключён"}.get(r["state"], "")
+        s = QLabel(htmllib.escape(tr(status))); s.setWordWrap(True); s.setStyleSheet(f"color:{MUTE};"); v.addWidget(s)
+        rm = QPushButton(tr("Удалить")); rm.setObjectName("chip")
+        rm.clicked.connect(lambda _=False, pid=r["id"]: (self.plugin_remove(pid), refill())); v.addWidget(rm, 0, Qt.AlignmentFlag.AlignRight)
+        return f
+
+    def plugin_route(self, t, raw):
+        """Команды плагинов проверяются раньше встроенных. Функция плагина может вернуть None («это не моё»)."""
+        for pid, st in list(self.plugins.items()):
+            for rx, fn in st["api"]._cmds:
+                m = rx.search(t)
+                if not m: continue
+                try: res = fn(m, raw)
+                except Exception as ex:
+                    log_err("plugin-cmd:" + pid, ex); return f"Плагин «{st['name']}» сломался: {str(ex)[:150]}"
+                if res is not None: return res
+        return None
+
+    def plugin_buttons(self):
+        return [{"plugin": st["name"], "label": b["label"], "text": b["text"]} for st in self.plugins.values() for b in st["api"]._buttons]
+
+    def tg_plugins(self, chat):
+        bs = self.plugin_buttons()
+        if not bs: self.tg_send(chat, "Плагины не установлены или не добавили кнопок."); return
+        self.tg_send(chat, "Плагины:", [[{"text": b["label"], "callback_data": f"p:{self.tg_id(0, b['text'])}"}] for b in bs[:20]])
+
     # ---------- потокобезопасный UI ----------
     def ui(self, fn, *a): self.bridge.call.emit(lambda: fn(*a))
 
@@ -2659,6 +3038,7 @@ class App(QMainWindow):
         try: self.remote_stop()
         except Exception: pass
         self.tg_gen += 1
+        for _pid in list(getattr(self, "plugins", {})): self.plugin_unload(_pid)
         tid = getattr(self, "_hk_tid", None)
         if tid and os.name == "nt":
             try: ctypes.windll.user32.PostThreadMessageW(tid, 0x0012, 0, 0)      # WM_QUIT: цикл горячей клавиши завершится и снимет её
@@ -2672,6 +3052,9 @@ class App(QMainWindow):
 
     def dropEvent(self, e):
         fs = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile() and os.path.isfile(u.toLocalFile())]
+        pl = [f for f in fs if f.lower().endswith(".novaplugin")]
+        if pl: self.plugin_install_ui(pl)
+        fs = [f for f in fs if f not in pl]
         if fs: self.add_att(fs)
 
     # ---------- оформление ----------
@@ -3885,6 +4268,7 @@ class App(QMainWindow):
         if re.search(r"(выключи|отключи) озвучку", t): self.cfg_set("tts", False); return "Озвучка выключена, отвечаю текстом."
         if re.search(r"включи озвучку", t): self.cfg_set("tts", True); return "Озвучка включена."
         if re.search(r"настройки\s+нов", t): self.ui(self.open_settings); return "Открываю настройки."
+        if (r := self.plugin_route(t, raw)) is not None: return r
         for handler in (self.extra_music, self.extra, self.extra2, self.extra3):      # таймеры/медиа/обновления → файлы/зрение → мышь/столы/система
             if (r := handler(t, raw)) is not None: return r         # (extra идёт первым: иначе «останови музыку» ловило «закрой программу»)
         if re.search(r"диагностик|проверь (пк|комп)|состояни. (пк|комп)|характеристик|тормозит", t): return self.diag()
@@ -4226,6 +4610,21 @@ class App(QMainWindow):
         note_t = QLabel("Бесплатно и без настройки роутера: Нова сама спрашивает у Telegram, нет ли команд. Бот отвечает только привязанному владельцу.")
         note_t.setWordWrap(True); note_t.setStyleSheet(f"color:{MUTE};"); col.addWidget(note_t)
 
+        sec("Плагины")
+        pl_box = QVBoxLayout(); pl_box.setSpacing(8)
+
+        def fill():
+            while pl_box.count():
+                it_ = pl_box.takeAt(0)
+                if it_.widget(): it_.widget().deleteLater()
+            rows_ = self.plugin_list()
+            if not rows_:
+                lb_ = QLabel(tr("Плагинов пока нет.")); lb_.setStyleSheet(f"color:{MUTE};"); pl_box.addWidget(lb_)
+            for r_ in rows_: pl_box.addWidget(self.plugin_row(r_, fill))
+        col.addWidget(PluginDrop(lambda fs_: (self.plugin_install_ui(fs_), fill()), lambda: (self.plugin_pick(), fill())))
+        col.addLayout(pl_box); fill()
+        btn("Инструкция для разработчиков плагинов", lambda: webbrowser.open(PLUGIN_DOCS_URL))
+
         sec("Pro (подписка на Boosty)")
         ok_l, txt_l = license_check(c.get("license", ""))
         st_l = QLabel(("✅ " if ok_l else "") + txt_l); st_l.setWordWrap(True); st_l.setStyleSheet(f"color:{CYAN if ok_l else MUTE};"); col.addWidget(st_l)
@@ -4234,6 +4633,7 @@ class App(QMainWindow):
         def check_lic():
             k = e_lic.text().strip(); self.cfg_set("license", k); r_ = license_check(k)
             st_l.setText(("✅ " if r_[0] else "") + r_[1])
+            self.plugin_load_all(); fill()
         btn("Проверить ключ", check_lic)
         btn("Оформить подписку на Boosty", lambda: webbrowser.open(BOOSTY_URL))
         note_p = QLabel("Pro открывает файловый менеджер и менеджер процессов на телефоне и в Telegram, а также больше двух телефонов. Всё остальное в Нове бесплатно.")

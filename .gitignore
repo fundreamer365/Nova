@@ -5,3 +5,11 @@ dist/
 venv/
 .venv/
 __pycache__/
+license_private.key
+nova.p12
+*.key
+*.p12
+private-pro-plugins/
+dist/
+*.bak
+patch_*.py
